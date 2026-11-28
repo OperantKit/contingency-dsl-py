@@ -18,6 +18,7 @@ Schoenfeld, W. N., & Cole, B. K. (1972). Stimulus schedules: The t-τ systems.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from ..ast import AnnotatedSchedule, Annotation, Atomic, LimitedHold, ScheduleExpr, ScheduleType
@@ -47,9 +48,9 @@ class TTauParams:
     Attributes
     ----------
     T : float
-        Cycle duration (must be > 0).
+        Cycle duration in seconds (finite and > 0).
     tau : float
-        Reinforcement window duration (0 < tau ≤ T).
+        Reinforcement window duration in seconds (0 < tau ≤ T, finite).
     annotations : tuple[Annotation, ...]
         Optional metadata carried through the conversion. Annotations are
         not part of the T-τ coordinate system; they are preserved so that
@@ -62,11 +63,11 @@ class TTauParams:
     annotations: tuple[Annotation, ...] = ()
 
     def __post_init__(self) -> None:
-        if self.T <= 0:
-            raise ValueError(f"T must be > 0, got {self.T}")
-        if self.tau <= 0 or self.tau > self.T:
+        if not _is_positive(self.T):
+            raise ValueError(f"T must be > 0 and finite, got {self.T}")
+        if not _is_positive(self.tau) or self.tau > self.T:
             raise ValueError(
-                f"tau must be in (0, T], got tau={self.tau}, T={self.T}"
+                f"tau must be in (0, T] and finite, got tau={self.tau}, T={self.T}"
             )
 
     @property
@@ -113,6 +114,14 @@ _TTAU_CONVERTIBLE_DOMAINS: frozenset[Domain] = frozenset(
     {Domain.INTERVAL, Domain.TIME}
 )
 
+# T and tau are in seconds. A schedule without a time unit is read as seconds.
+_SECONDS_UNITS: frozenset[str | None] = frozenset({None, "s"})
+
+
+def _is_positive(x: float) -> bool:
+    """False for NaN and infinity too."""
+    return x > 0 and math.isfinite(x)
+
 
 def to_ttau(schedule: Atomic | AnnotatedSchedule) -> TTauParams:
     """Convert a lattice Atomic (optionally annotated) to T-tau parameters.
@@ -129,13 +138,17 @@ def to_ttau(schedule: Atomic | AnnotatedSchedule) -> TTauParams:
         The T-tau representation with any attached annotations carried
         across unchanged. For all convertible schedules,
         T = schedule.value and τ = schedule.value (duty_cycle = 1.0).
+        T and τ are in seconds: a schedule without a time unit is read as
+        seconds, and one in another unit (``ms``, ``min``) is rejected,
+        because ``TTauParams`` does not carry a unit.
 
     Raises
     ------
     RatioScheduleError
         If ``schedule.domain == Domain.RATIO``.
     ValueError
-        If ``schedule.value <= 0``.
+        If the schedule has a time unit other than ``s``, or
+        ``schedule.value`` is not positive and finite.
     """
     annotations: tuple[Annotation, ...] = ()
     if isinstance(schedule, AnnotatedSchedule):
@@ -149,10 +162,15 @@ def to_ttau(schedule: Atomic | AnnotatedSchedule) -> TTauParams:
         schedule = schedule.expr
     if schedule.domain == Domain.RATIO:
         raise RatioScheduleError(schedule)
-    if schedule.value <= 0:
+    if schedule.time_unit not in _SECONDS_UNITS:
         raise ValueError(
-            f"Schedule value must be positive for T-tau conversion, "
-            f"got {schedule.value}"
+            "T-tau parameters are in seconds, got a schedule in "
+            f"{schedule.time_unit}"
+        )
+    if not _is_positive(schedule.value):
+        raise ValueError(
+            f"Schedule value must be positive and finite for T-tau "
+            f"conversion, got {schedule.value}"
         )
     return TTauParams(
         T=schedule.value, tau=schedule.value, annotations=annotations
@@ -232,7 +250,7 @@ def approximate_ttau(schedule: Atomic, irt: float) -> TTauApprox:
     schedule : Atomic
         A Ratio schedule (FR, VR, RR).
     irt : float
-        Assumed mean inter-response time in seconds (must be > 0).
+        Assumed mean inter-response time in seconds (finite and > 0).
 
     Returns
     -------
@@ -243,15 +261,20 @@ def approximate_ttau(schedule: Atomic, irt: float) -> TTauApprox:
     Raises
     ------
     ValueError
-        If ``irt <= 0`` or ``schedule.value <= 0``.
+        If ``irt`` or ``schedule.value`` is not positive and finite, or
+        their product overflows.
     """
-    if irt <= 0:
-        raise ValueError(f"irt must be > 0, got {irt}")
-    if schedule.value <= 0:
+    if not _is_positive(irt):
+        raise ValueError(f"irt must be > 0 and finite, got {irt}")
+    if not _is_positive(schedule.value):
         raise ValueError(
-            f"Schedule value must be positive, got {schedule.value}"
+            f"Schedule value must be positive and finite, got {schedule.value}"
         )
     t_approx = schedule.value * irt
+    if not _is_positive(t_approx):
+        raise ValueError(
+            f"The approximated cycle must be positive and finite, got {t_approx}"
+        )
     return TTauApprox(
         T=t_approx,
         tau=t_approx,
