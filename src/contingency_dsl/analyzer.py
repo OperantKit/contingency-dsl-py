@@ -863,8 +863,9 @@ def _simplify_algebra(expr: ScheduleExpr) -> ScheduleExpr:
     """Apply identity / annihilator / commutativity rewrites.
 
     Rules (from theory.md §2.2):
-      R1/R2 — Identity:   Alt(S, EXT) = S, Conj(S, CRF) = S, Chain(S, CRF) = S
-      R3/R4 — Annihilator: Conj(S, EXT) = EXT, Alt(S, CRF) = CRF
+      Identity (R1–R4):    Alt(S, EXT) = S, Conj(S, CRF) = S
+      Annihilator (R6–R9): Conj(S, EXT) = EXT, Alt(S, CRF) = CRF
+      Chain has no identity element; a CRF link is kept.
       Commutativity:       Conc/Alt/Conj components canonicalised by sort key
     """
     if isinstance(expr, Compound):
@@ -900,13 +901,9 @@ def _simplify_algebra(expr: ScheduleExpr) -> ScheduleExpr:
             if len(filtered) == 1:
                 return filtered[0]
             components = filtered
-        elif comb == Combinator.CHAIN:
-            filtered = tuple(c for c in components if not is_crf(c))
-            if len(filtered) == 0:
-                return Special(kind="CRF")
-            if len(filtered) == 1:
-                return filtered[0]
-            components = filtered
+        # Chain has no identity rule: every link ends with a stimulus
+        # change, so a CRF link costs one response (theory.md §2.2.2,
+        # Theorem 3).
 
         return Compound(
             combinator=comb,
