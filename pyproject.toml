@@ -3,7 +3,7 @@ requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
 
 [project]
-name = "contingency-dsl-py"
+name = "operantkit-contingency-dsl-py"
 dynamic = ["version"]
 description = "Python reference parser for contingency-dsl — a text-based DSL for declaring reinforcement contingencies."
 readme = "README.md"
