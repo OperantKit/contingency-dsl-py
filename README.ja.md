@@ -12,10 +12,10 @@ contingency-dsl-py は、[contingency-dsl](https://github.com/OperantKit/conting
 
 ## インストール
 
-Python 3.11 以上が必要です。パッケージはまだ PyPI に登録されていないので、GitHub から入れます。
+Python 3.11 以上が必要です。PyPI から入れます。配布名は `operantkit-contingency-dsl-py`、import 名は `contingency_dsl` です。
 
 ```bash
-pip install git+https://github.com/OperantKit/contingency-dsl-py
+pip install operantkit-contingency-dsl-py
 ```
 
 ## 例

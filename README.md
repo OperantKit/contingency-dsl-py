@@ -12,10 +12,10 @@ contingency-dsl-py reads schedules of reinforcement and conditioning procedures 
 
 ## Installation
 
-Python 3.11 or newer. The package is not on PyPI yet; install it from GitHub:
+Python 3.11 or newer. Install from PyPI. The distribution is named `operantkit-contingency-dsl-py`; the import name is `contingency_dsl`:
 
 ```bash
-pip install git+https://github.com/OperantKit/contingency-dsl-py
+pip install operantkit-contingency-dsl-py
 ```
 
 ## Example
