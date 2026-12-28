@@ -39,6 +39,28 @@ except ParseError as error:
 
 この辞書 (構文解析の結果。AST とも呼びます) が、OperantKit のパッケージどうしがやり取りする形式です。`to_dict` と `from_dict` はこの辞書と Python のオブジェクトを相互に変換し、`format_program` は正規の形のテキストを書き出します。
 
+複数フェーズのデザイン (`phase` のブロックごとに移行の基準を持つ) と、`experiment` のブロックを並べた論文も、同じように辞書とテキストを行き来します。
+
+```python
+from contingency_dsl import format_program, from_dict, parse, to_dict
+
+design = parse("""
+phase Baseline:
+  sessions >= 10
+  stable(visual, window=5)
+  VI 60-s
+
+phase Extinction:
+  sessions = 5
+  EXT
+""")
+d = to_dict(design)
+print(d["type"], [p["label"] for p in d["phases"]])  # PhaseSequence ['Baseline', 'Extinction']
+text = format_program(from_dict(d))
+print(text.splitlines()[:2])  # ['phase Baseline:', '  sessions >= 10']
+print(to_dict(parse(text)) == d)  # True
+```
+
 ## 値と名前の検査
 
 `parse` が検査するのは構文だけです。`FR 0`・`VI 0-s`・どこにも定義されていない名前は `parse` を通ります。`analyze` は値と名前を検査し、`SemanticError` を出します。

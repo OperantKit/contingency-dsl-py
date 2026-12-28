@@ -39,6 +39,28 @@ except ParseError as error:
 
 The dictionary (the parsed form, or AST) is the format the other OperantKit packages exchange. `to_dict` and `from_dict` convert between it and the Python objects; `format_program` writes the canonical text.
 
+A multi-phase design (`phase` blocks, each with its stopping criterion) and a paper with several `experiment` blocks go through the same round trip:
+
+```python
+from contingency_dsl import format_program, from_dict, parse, to_dict
+
+design = parse("""
+phase Baseline:
+  sessions >= 10
+  stable(visual, window=5)
+  VI 60-s
+
+phase Extinction:
+  sessions = 5
+  EXT
+""")
+d = to_dict(design)
+print(d["type"], [p["label"] for p in d["phases"]])  # PhaseSequence ['Baseline', 'Extinction']
+text = format_program(from_dict(d))
+print(text.splitlines()[:2])  # ['phase Baseline:', '  sessions >= 10']
+print(to_dict(parse(text)) == d)  # True
+```
+
 ## Checking values and names
 
 `parse` checks syntax only. `FR 0`, `VI 0-s`, and a name that is never defined pass it; `analyze` checks values and names and raises `SemanticError`:

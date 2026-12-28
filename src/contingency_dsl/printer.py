@@ -9,6 +9,7 @@ from .ast import (
     AnnotatedSchedule,
     Annotation,
     Atomic,
+    AversiveSchedule,
     Binding,
     Compound,
     CompoundParam,
@@ -20,6 +21,16 @@ from .ast import (
     ScheduleExpr,
     SecondOrder,
     Special,
+)
+from .experiment import (
+    Criterion,
+    ExperimenterJudgment,
+    FixedSessions,
+    Paper,
+    Phase,
+    PhaseRef,
+    PhaseSequence,
+    Stability,
 )
 from .respondent import (
     CSOnly,
@@ -40,8 +51,22 @@ from .respondent import (
 )
 
 
-def format_program(program: Program) -> str:
-    """Format a complete Program to DSL text."""
+def format_program(program: Program | PhaseSequence | Paper) -> str:
+    """Format a parsed Program, PhaseSequence, or Paper to DSL text.
+
+    ``parse(format_program(p))`` yields the same tree as ``p``. A
+    PhaseSequence is written as ``phase`` blocks (a phase built from a
+    ``shaping`` block is written back as that block); expanded
+    ``progressive`` steps are written as one ``phase`` each.
+    """
+    if isinstance(program, PhaseSequence):
+        return _fmt_phase_sequence(program)
+    if isinstance(program, Paper):
+        return _fmt_paper(program)
+    return _fmt_single_program(program)
+
+
+def _fmt_single_program(program: Program) -> str:
     parts: list[str] = []
 
     for ann in program.program_annotations:
@@ -55,6 +80,178 @@ def format_program(program: Program) -> str:
 
     parts.append(format_expr(program.schedule))
     return "\n".join(parts)
+
+
+# --- Experiment layer ---
+
+_INDENT = "  "
+
+
+def _indent(text: str, level: int = 1) -> str:
+    pad = _INDENT * level
+    return "\n".join(pad + line if line else line for line in text.split("\n"))
+
+
+def _fmt_paper(paper: Paper) -> str:
+    head = [_fmt_annotation(a) for a in paper.shared_annotations]
+    blocks: list[str] = []
+    for exp in paper.experiments:
+        if isinstance(exp.body, PhaseSequence):
+            body = _fmt_phase_sequence(exp.body)
+        else:
+            body = _fmt_single_program(exp.body)
+        blocks.append(f"experiment {exp.label}:\n{_indent(body)}")
+    if head:
+        return "\n".join(head) + "\n\n" + "\n\n".join(blocks)
+    return "\n\n".join(blocks)
+
+
+def _fmt_phase_sequence(seq: PhaseSequence) -> str:
+    head = [_fmt_annotation(a) for a in seq.shared_annotations]
+    blocks: list[str] = []
+    phases = list(seq.phases)
+    i = 0
+    while i < len(phases):
+        n = _staged_run_length(phases, i)
+        if n:
+            blocks.append(_fmt_staged_shaping(phases[i : i + n]))
+            i += n
+        else:
+            blocks.append(_fmt_phase(phases[i]))
+            i += 1
+    if head:
+        return "\n".join(head) + "\n\n" + "\n\n".join(blocks)
+    return "\n\n".join(blocks)
+
+
+def _shaping_annotation(phase: Phase) -> Annotation | None:
+    """The `@procedure("shape", ...)` a `shaping` block attaches, if any."""
+    if not phase.phase_annotations:
+        return None
+    first = phase.phase_annotations[0]
+    if (
+        first.keyword == "procedure"
+        and first.positional == "shape"
+        and isinstance(first.params, dict)
+        and first.params.get("method") in ("artful", "percentile")
+    ):
+        return first
+    return None
+
+
+def _fmt_phase(phase: Phase) -> str:
+    shape = _shaping_annotation(phase)
+    if shape is not None:
+        if shape.params["method"] == "artful" and phase.schedule == Special(kind="CRF"):
+            return _fmt_shaping(phase, shape)
+        if shape.params["method"] == "percentile" and isinstance(phase.schedule, Modifier):
+            return _fmt_shaping(phase, shape)
+
+    lines = [_fmt_annotation(a) for a in phase.phase_annotations]
+    lines.extend(_fmt_criterion(phase.criterion, phase.label))
+    match phase.schedule:
+        case None:
+            lines.append("no_schedule")
+        case PhaseRef(ref=ref):
+            lines.append(f"use {ref}")
+        case expr:
+            lines.append(format_expr(expr))
+    return f"phase {phase.label}:\n" + _indent("\n".join(lines))
+
+
+def _fmt_shaping(phase: Phase, shape: Annotation) -> str:
+    """Write a phase built from a `shaping` block back as that block."""
+    params = shape.params
+    lines = [f"target = {_fmt_ann_value(params['target'])}", f"method = {params['method']}"]
+    if "approximations" in params:
+        lines.append(f"approximations = {_fmt_ann_value(list(params['approximations']))}")
+    criterion = phase.criterion
+    if params["method"] == "artful":
+        if "dimension" in params:
+            lines.append(f"dimension = {params['dimension']}")
+        if isinstance(criterion, ExperimenterJudgment):
+            criterion = None  # the block's default criterion
+    else:
+        mod = phase.schedule
+        assert isinstance(mod, Modifier)
+        lines.append(f"dimension = {mod.pctl_target}")
+        lines.append(f"percentile_rank = {mod.pctl_rank}")
+        if mod.pctl_window is not None:
+            lines.append(f"percentile_window = {mod.pctl_window}")
+        if mod.pctl_dir is not None and mod.pctl_dir != "below":
+            lines.append(f"percentile_dir = {mod.pctl_dir}")
+    lines.extend(_fmt_annotation(a) for a in phase.phase_annotations[1:])
+    lines.extend(_fmt_criterion(criterion, phase.label))
+    return f"shaping {phase.label}:\n" + _indent("\n".join(lines))
+
+
+def _staged_run_length(phases: list[Phase], start: int) -> int:
+    """Length of the `shaping ... method = staged` expansion beginning at
+    ``start`` (phases ``<L>_1 .. <L>_n``, n >= 2, sharing the same
+    `@procedure("shape", method="staged")`, annotations, and criterion), or 0.
+    """
+    first = phases[start]
+    anns = first.phase_annotations
+    if not anns:
+        return 0
+    proc = anns[0]
+    if not (
+        proc.keyword == "procedure"
+        and proc.positional == "shape"
+        and isinstance(proc.params, dict)
+        and proc.params.get("method") == "staged"
+        and first.label.endswith("_1")
+    ):
+        return 0
+    base = first.label[: -len("_1")]
+    n = 0
+    for k, phase in enumerate(phases[start:], start=1):
+        if (
+            phase.label != f"{base}_{k}"
+            or phase.phase_annotations != anns
+            or phase.criterion != first.criterion
+            or phase.schedule is None
+            or isinstance(phase.schedule, PhaseRef)
+        ):
+            break
+        n = k
+    return n if n >= 2 else 0
+
+
+def _fmt_staged_shaping(phases: list[Phase]) -> str:
+    first = phases[0]
+    params = first.phase_annotations[0].params
+    lines = [f"target = {_fmt_ann_value(params['target'])}", "method = staged"]
+    if "approximations" in params:
+        lines.append(f"approximations = {_fmt_ann_value(list(params['approximations']))}")
+    stages = ", ".join(format_expr(p.schedule) for p in phases)  # type: ignore[arg-type]
+    lines.append(f"stages = [{stages}]")
+    lines.extend(_fmt_annotation(a) for a in first.phase_annotations[1:])
+    lines.extend(_fmt_criterion(first.criterion, first.label))
+    label = first.label[: -len("_1")]
+    return f"shaping {label}:\n" + _indent("\n".join(lines))
+
+
+def _fmt_criterion(criterion: Criterion | None, label: str) -> list[str]:
+    match criterion:
+        case None:
+            return []
+        case FixedSessions(count=n):
+            return [f"sessions = {n}"]
+        case Stability(measure=None) as st:
+            out: list[str] = []
+            if st.min_sessions is not None:
+                out.append(f"sessions >= {st.min_sessions}")
+            args = [st.method]
+            if st.window_sessions is not None:
+                args.append(f"window={st.window_sessions}")
+            if st.max_change_pct is not None:
+                args.append(f"threshold={_fmt_num(st.max_change_pct)}%")
+            out.append(f"stable({', '.join(args)})")
+            return out
+    raise ValueError(
+        f"phase '{label}': criterion {criterion!r} has no text form in a phase block"
+    )
 
 
 def format_expr(expr: ScheduleExpr) -> str:
@@ -100,6 +297,15 @@ def format_expr(expr: ScheduleExpr) -> str:
 
         case IdentifierRef(name=name):
             return name
+
+        case AversiveSchedule(kind=kind, params=params):
+            args = []
+            for k, v in params.items():
+                if isinstance(v, dict):
+                    args.append(f"{k}={_fmt_value(v['value'], v.get('time_unit'))}")
+                else:
+                    args.append(f"{k}={v}")
+            return f"{kind}({', '.join(args)})"
 
         case AnnotatedSchedule(expr=inner, annotations=anns):
             parts = [format_expr(inner)]
