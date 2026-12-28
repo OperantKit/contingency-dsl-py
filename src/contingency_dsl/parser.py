@@ -516,10 +516,55 @@ def parse(
         A Program for single-schedule inputs; a PhaseSequence for
         experiment-layer inputs that begin (after optional program-level
         annotations) with a `phase` block.
+
+    Raises:
+        ParseError: Including when more than ``MAX_NESTING_DEPTH`` brackets
+            are open at once (the error points at the offending bracket), or
+            when the call site is too deep for the remaining stack.
     """
     tokens = tokenize(source)
+    _check_nesting_depth(tokens)
     parser = _Parser(tokens, extensions=extensions)
-    return parser.parse_program()
+    try:
+        return parser.parse_program()
+    except RecursionError:
+        # Safety net: input within MAX_NESTING_DEPTH can still exhaust the
+        # interpreter stack when the caller is already deep.
+        raise ParseError(
+            "input is nested too deeply to parse from this call site "
+            f"(bracket nesting limit is {MAX_NESTING_DEPTH})"
+        ) from None
+
+
+# Maximum number of open brackets `(`, `[`, `{` that may be unclosed at once.
+# The parser is recursive descent; the most frame-hungry nesting (compound
+# schedules) uses about 3 frames per level, so 200 levels stay well inside
+# Python's default recursion limit of 1000 and leave room for the caller.
+MAX_NESTING_DEPTH = 200
+
+_OPEN_BRACKETS = frozenset({TokenType.LPAREN, TokenType.LBRACKET, TokenType.LBRACE})
+_CLOSE_BRACKETS = frozenset({TokenType.RPAREN, TokenType.RBRACKET, TokenType.RBRACE})
+
+
+def _check_nesting_depth(tokens: list[Token]) -> None:
+    """Reject input whose bracket nesting exceeds MAX_NESTING_DEPTH.
+
+    Counts brackets still open at each token, ignoring which kind closes
+    which (mismatches are reported by the parser itself). The error points
+    at the bracket that opens level ``MAX_NESTING_DEPTH + 1``.
+    """
+    depth = 0
+    for tok in tokens:
+        if tok.type in _OPEN_BRACKETS:
+            depth += 1
+            if depth > MAX_NESTING_DEPTH:
+                raise ParseError(
+                    f"nesting depth exceeds the limit of {MAX_NESTING_DEPTH} "
+                    f"open brackets ('(', '[', '{{')",
+                    SourceSpan(tok.line, tok.col),
+                )
+        elif tok.type in _CLOSE_BRACKETS and depth > 0:
+            depth -= 1
 
 
 class _Parser:
