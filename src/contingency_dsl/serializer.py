@@ -557,8 +557,96 @@ def _annotation_to_dict(ann: Annotation) -> dict:
     return d
 
 
-def from_dict(d: dict) -> Program:
-    """Deserialize a dict to a Program AST."""
+def from_dict(d: dict) -> Program | PhaseSequence | Paper:
+    """Deserialize a dict to a Program, PhaseSequence, or Paper AST.
+
+    The top-level ``type`` selects the result, mirroring the three types
+    that :func:`parse` returns. A dict without ``type`` is read as a Program.
+    """
+    t = d.get("type", "Program")
+    if t == "Program":
+        return _program_from_dict(d)
+    if t == "PhaseSequence":
+        return _phase_sequence_from_dict(d)
+    if t == "Paper":
+        return _paper_from_dict(d)
+    raise ValueError(f"unknown top-level AST type: {t}")
+
+
+def _phase_sequence_from_dict(d: dict) -> PhaseSequence:
+    return PhaseSequence(
+        phases=tuple(_phase_from_dict(p) for p in d["phases"]),
+        shared_annotations=tuple(
+            _annotation_from_dict(a) for a in d.get("shared_annotations", [])
+        ),
+    )
+
+
+def _paper_from_dict(d: dict) -> Paper:
+    return Paper(
+        experiments=tuple(_experiment_from_dict(e) for e in d["experiments"]),
+        shared_annotations=tuple(
+            _annotation_from_dict(a) for a in d.get("shared_annotations", [])
+        ),
+    )
+
+
+def _experiment_from_dict(d: dict) -> Experiment:
+    body = d["body"]
+    if body.get("type") == "PhaseSequence":
+        body_ast: object = _phase_sequence_from_dict(body)
+    else:
+        body_ast = _program_from_dict(body)
+    return Experiment(label=d["label"], body=body_ast)
+
+
+def _phase_from_dict(d: dict) -> Phase:
+    criterion = d.get("criterion")
+    return Phase(
+        label=d["label"],
+        schedule=_phase_schedule_from_dict(d.get("schedule")),
+        criterion=_criterion_from_dict(criterion) if criterion is not None else None,
+        phase_annotations=tuple(
+            _annotation_from_dict(a) for a in d.get("phase_annotations", [])
+        ),
+    )
+
+
+def _phase_schedule_from_dict(d: dict | None) -> PhaseSchedule:
+    if d is None:
+        return None
+    if d.get("type") == "PhaseRef":
+        return PhaseRef(ref=d["ref"])
+    return _expr_from_dict(d)
+
+
+def _criterion_from_dict(d: dict) -> Criterion:
+    t = d["type"]
+    if t == "FixedSessions":
+        return FixedSessions(count=d["count"])
+    if t == "Stability":
+        return Stability(
+            method=d["method"],
+            window_sessions=d.get("window_sessions"),
+            max_change_pct=d.get("max_change_pct"),
+            min_sessions=d.get("min_sessions"),
+            measure=d.get("measure"),
+        )
+    if t == "ExperimenterJudgment":
+        return ExperimenterJudgment()
+    if t == "CumulativeReinforcements":
+        return CumulativeReinforcements(count=d["count"])
+    if t == "PerformanceCriterion":
+        return PerformanceCriterion(
+            measure=d["measure"],
+            threshold=d["threshold"],
+            op=d["op"],
+            window_sessions=d.get("window_sessions"),
+        )
+    raise ValueError(f"unknown criterion type: {t}")
+
+
+def _program_from_dict(d: dict) -> Program:
     schedule = _expr_from_dict(d["schedule"])
     # Re-attach hoisted Program-level annotations as an AnnotatedSchedule so
     # a subsequent to_dict roundtrip produces the same serialized form.
@@ -584,6 +672,7 @@ def _annotation_from_dict(d: dict) -> Annotation:
         keyword=d["keyword"],
         positional=d.get("positional"),
         params=d.get("params"),
+        label=d.get("label"),
     )
 
 
@@ -597,7 +686,18 @@ def _expr_from_dict(d: dict) -> ScheduleExpr:
     present, the returned value is wrapped in ``AnnotatedSchedule`` so
     that ``to_dict(from_dict(d)) == d`` round-trips.
     """
-    return _maybe_wrap_annotations(_expr_from_dict_inner(d), d)
+    return _maybe_wrap_annotations(_maybe_wrap_limited_hold(_expr_from_dict_inner(d), d), d)
+
+
+def _maybe_wrap_limited_hold(expr: ScheduleExpr, d: dict) -> ScheduleExpr:
+    """Re-wrap a leaf whose dict carries the flattened ``limitedHold`` attribute."""
+    if "limitedHold" not in d or d.get("type") == "LimitedHold":
+        return expr
+    return LimitedHold(
+        hold_duration=d["limitedHold"],
+        inner=expr,
+        time_unit=d.get("limitedHoldUnit"),
+    )
 
 
 def _maybe_wrap_annotations(
@@ -664,7 +764,16 @@ def _expr_from_dict_inner(d: dict) -> ScheduleExpr:
             pr_step=d.get("pr_step"),
             pr_start=d.get("pr_start"),
             pr_increment=d.get("pr_increment"),
+            pr_ratio=d.get("pr_ratio"),
+            pctl_target=d.get("pctl_target"),
+            pctl_rank=d.get("pctl_rank"),
+            pctl_window=d.get("pctl_window"),
+            pctl_dir=d.get("pctl_dir"),
+            length=d.get("length"),
         )
+
+    if t == "AversiveSchedule":
+        return AversiveSchedule(kind=d["kind"], params=dict(d["params"]))
 
     if t == "LimitedHold":
         return LimitedHold(
