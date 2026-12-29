@@ -849,9 +849,9 @@ class _Parser:
         min_sessions: int | None = None  # sessions >= N
         stability: Stability | None = None
 
-        while not self._at(TokenType.PHASE, TokenType.SHAPING, TokenType.PROGRESSIVE, TokenType.EOF):
+        while not self._at(TokenType.PHASE, TokenType.SHAPING, TokenType.PROGRESSIVE, TokenType.EXPERIMENT, TokenType.EOF):
             self._skip_newlines()
-            if self._at(TokenType.PHASE, TokenType.SHAPING, TokenType.PROGRESSIVE, TokenType.EOF):
+            if self._at(TokenType.PHASE, TokenType.SHAPING, TokenType.PROGRESSIVE, TokenType.EXPERIMENT, TokenType.EOF):
                 break
 
             tok = self._peek()
@@ -963,9 +963,9 @@ class _Parser:
         advance_seen = False
         advance_kind: str | None = None
 
-        while not self._at(TokenType.PHASE, TokenType.SHAPING, TokenType.PROGRESSIVE, TokenType.EOF):
+        while not self._at(TokenType.PHASE, TokenType.SHAPING, TokenType.PROGRESSIVE, TokenType.EXPERIMENT, TokenType.EOF):
             self._skip_newlines()
-            if self._at(TokenType.PHASE, TokenType.SHAPING, TokenType.PROGRESSIVE, TokenType.EOF):
+            if self._at(TokenType.PHASE, TokenType.SHAPING, TokenType.PROGRESSIVE, TokenType.EXPERIMENT, TokenType.EOF):
                 break
             tok = self._peek()
 
@@ -1105,7 +1105,7 @@ class _Parser:
 
         # Collect schedule template token range [template_start, template_end).
         template_start = self._pos
-        while not self._at(TokenType.PHASE, TokenType.SHAPING, TokenType.PROGRESSIVE, TokenType.EOF):
+        while not self._at(TokenType.PHASE, TokenType.SHAPING, TokenType.PROGRESSIVE, TokenType.EXPERIMENT, TokenType.EOF):
             self._advance()
         template_end = self._pos
         template_tokens = self._tokens[template_start:template_end]
@@ -1381,9 +1381,9 @@ class _Parser:
             "stages",
         }
 
-        while not self._at(TokenType.PHASE, TokenType.SHAPING, TokenType.PROGRESSIVE, TokenType.EOF):
+        while not self._at(TokenType.PHASE, TokenType.SHAPING, TokenType.PROGRESSIVE, TokenType.EXPERIMENT, TokenType.EOF):
             self._skip_newlines()
-            if self._at(TokenType.PHASE, TokenType.SHAPING, TokenType.PROGRESSIVE, TokenType.EOF):
+            if self._at(TokenType.PHASE, TokenType.SHAPING, TokenType.PROGRESSIVE, TokenType.EXPERIMENT, TokenType.EOF):
                 break
             tok = self._peek()
 
