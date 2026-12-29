@@ -29,6 +29,7 @@ _HAS_MEASUREMENT_VALIDATOR = True
 from contingency_dsl.annotations import (
     ApparatusExtension,
     ComposedExtension,
+    ContextExtension,
     MeasurementExtension,
     StimulusExtension,
     SubjectsExtension,
@@ -41,6 +42,7 @@ _REAL_EXTENSIONS: tuple = (
     SubjectsExtension(),
     ApparatusExtension(),
     ComposedExtension(),
+    ContextExtension(),
     MeasurementExtension(),
 )
 

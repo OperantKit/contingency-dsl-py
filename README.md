@@ -94,11 +94,30 @@ registry = ExtensionRegistry.build(StimulusExtension())
 program = parse('FR 5 @reinforcer("food")', extensions=registry)
 ```
 
-Six extensions are included in `contingency_dsl.annotations`: `StimulusExtension`, `TemporalExtension`, `SubjectsExtension`, `ApparatusExtension`, `ComposedExtension`, and `MeasurementExtension`.
+Seven extensions are included in `contingency_dsl.annotations`: `StimulusExtension`, `TemporalExtension`, `SubjectsExtension`, `ApparatusExtension`, `ComposedExtension`, `ContextExtension`, and `MeasurementExtension`.
+
+### Imports
+
+A file can begin with `import`. It says that the file uses names a module defines, and where the module is:
+
+```python
+from contingency_dsl import parse
+
+program = parse("""
+import Variability from "github.com/example/Variability@1.0"
+
+@Variability.criterion("fixed")
+Variability.Threshold(0.5, length=4)
+""")
+print(program.imports[0].source)  # github.com/example/Variability@1.0
+print(program.schedule.module, program.schedule.name, program.schedule.args)  # Variability Threshold (0.5,)
+```
+
+The parser reads such a file without the module and keeps the arguments as written. It never downloads or runs the source. A tool that runs or converts schedules has to know the module itself. Names of a module are always written with the module name; using one without its `import` raises `SemanticError`.
 
 ### Your own annotations
 
-When your lab needs to record something the six do not cover, define it. A class with the members of the `ExtensionModule` protocol (`contingency_dsl.extensions`) is enough:
+When your lab needs to record something the seven do not cover, define it. A class with the members of the `ExtensionModule` protocol (`contingency_dsl.extensions`) is enough:
 
 ```python
 from contingency_dsl import parse, to_dict
@@ -128,7 +147,7 @@ Pass it to `ExtensionRegistry.build` together with the included extensions to us
 
 - This package reads schedules; it does not run them. To decide when a reinforcer is delivered, use [contingency-py](https://github.com/OperantKit/contingency-py).
 - Annotated text without a registry fails with a syntax error at the `@` (for example `unexpected token after schedule: AT '@'`), not with a message about the missing extension.
-- Not every construct in the specification is read. The respondent annotations `@cs` and `@us` are not covered by the six included extensions, and the Pavlovian procedures of [contingency-respondent-dsl](https://github.com/OperantKit/contingency-respondent-dsl) (such as `Renewal(...)`) are not read: `parse` accepts `Renewal(ABA)` as a second-order schedule of two names, and `analyze` rejects it as an undefined identifier.
+- Not every construct in the specification is read. The respondent annotations `@cs` and `@us` are not covered by the seven included extensions, and the Pavlovian procedures of [contingency-respondent-dsl](https://github.com/OperantKit/contingency-respondent-dsl) (such as `Renewal(...)`) are not read: `parse` accepts `Renewal(ABA)` as a second-order schedule of two names, and `analyze` rejects it as an undefined identifier.
 
 ## For contributors
 

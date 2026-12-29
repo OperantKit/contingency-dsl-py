@@ -94,11 +94,30 @@ registry = ExtensionRegistry.build(StimulusExtension())
 program = parse('FR 5 @reinforcer("food")', extensions=registry)
 ```
 
-`contingency_dsl.annotations` には 6 つの拡張が入っています: `StimulusExtension`、`TemporalExtension`、`SubjectsExtension`、`ApparatusExtension`、`ComposedExtension`、`MeasurementExtension`。
+`contingency_dsl.annotations` には 7 つの拡張が入っています: `StimulusExtension`、`TemporalExtension`、`SubjectsExtension`、`ApparatusExtension`、`ComposedExtension`、`ContextExtension`、`MeasurementExtension`。
+
+### import
+
+ファイルは `import` で始められます。そのファイルがモジュールの定義する名前を使うことと、モジュールの場所を示します。
+
+```python
+from contingency_dsl import parse
+
+program = parse("""
+import Variability from "github.com/example/Variability@1.0"
+
+@Variability.criterion("fixed")
+Variability.Threshold(0.5, length=4)
+""")
+print(program.imports[0].source)  # github.com/example/Variability@1.0
+print(program.schedule.module, program.schedule.name, program.schedule.args)  # Variability Threshold (0.5,)
+```
+
+パーサはモジュールが無くてもこのファイルを読み、引数を書かれたまま残します。出どころを取得したり実行したりはしません。スケジュールを動かす・変換する道具は、そのモジュールに自分で対応している必要があります。モジュールの名前には必ずモジュール名を付けて書きます。`import` 無しで使うと `SemanticError` になります。
 
 ### 自分の注釈を足す
 
-6 つの拡張に無い項目を記録したいときは、自分で定義します。`ExtensionModule` プロトコル (`contingency_dsl.extensions`) の要素を持つクラスを 1 つ書けば使えます。
+7 つの拡張に無い項目を記録したいときは、自分で定義します。`ExtensionModule` プロトコル (`contingency_dsl.extensions`) の要素を持つクラスを 1 つ書けば使えます。
 
 ```python
 from contingency_dsl import parse, to_dict
@@ -128,7 +147,7 @@ print(note["keyword"], note["positional"], note["params"])  # houselight off {'l
 
 - このパッケージはスケジュールを読むだけで、実行はしません。強化子をいつ提示するかを決めるには [contingency-py](https://github.com/OperantKit/contingency-py) を使います。
 - アノテーションつきのテキストをレジストリなしで渡すと、拡張が無いという内容ではなく、`@` の位置の構文エラー (例: `unexpected token after schedule: AT '@'`) になります。
-- 仕様のすべての構文を読めるわけではありません。レスポンデント用のアノテーション `@cs` と `@us` は同梱の 6 つの拡張では扱えず、[contingency-respondent-dsl](https://github.com/OperantKit/contingency-respondent-dsl) の Pavlov 型の手続き (`Renewal(...)` など) は読めません。`parse` は `Renewal(ABA)` を名前 2 つの二次スケジュールとして受け付け、`analyze` が定義されていない名前として止めます。
+- 仕様のすべての構文を読めるわけではありません。レスポンデント用のアノテーション `@cs` と `@us` は同梱の 7 つの拡張では扱えず、[contingency-respondent-dsl](https://github.com/OperantKit/contingency-respondent-dsl) の Pavlov 型の手続き (`Renewal(...)` など) は読めません。`parse` は `Renewal(ABA)` を名前 2 つの二次スケジュールとして受け付け、`analyze` が定義されていない名前として止めます。
 
 ## 開発に参加する人へ
 
