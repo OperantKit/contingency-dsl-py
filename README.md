@@ -8,6 +8,7 @@ contingency-dsl-py reads schedules of reinforcement and conditioning procedures 
 
 - Reads schedules from a simple `FR 5` to nested compound schedules with a changeover delay (COD), limited hold, second-order schedules, multi-phase designs, and respondent procedures.
 - Reports a syntax mistake with its line and column when the text is parsed, and `analyze` rejects values and names that the syntax allows but the language does not (such as `FR 0` or an undefined name), so both are found when the file is read, not after the session.
+- **Takes annotations of your own.** Name what your lab needs to record, such as `@houselight("off", lux=5)`, and it is read and kept with the schedule. See [Your own annotations](#your-own-annotations).
 - Needs nothing outside the Python standard library.
 
 ## Installation
@@ -93,7 +94,35 @@ registry = ExtensionRegistry.build(StimulusExtension())
 program = parse('FR 5 @reinforcer("food")', extensions=registry)
 ```
 
-Six extensions are included in `contingency_dsl.annotations`: `StimulusExtension`, `TemporalExtension`, `SubjectsExtension`, `ApparatusExtension`, `ComposedExtension`, and `MeasurementExtension`. You can write your own by implementing the `ExtensionModule` protocol in `contingency_dsl.extensions` and pass it alongside them.
+Six extensions are included in `contingency_dsl.annotations`: `StimulusExtension`, `TemporalExtension`, `SubjectsExtension`, `ApparatusExtension`, `ComposedExtension`, and `MeasurementExtension`.
+
+### Your own annotations
+
+When your lab needs to record something the six do not cover, define it. A class with the members of the `ExtensionModule` protocol (`contingency_dsl.extensions`) is enough:
+
+```python
+from contingency_dsl import parse, to_dict
+from contingency_dsl.extensions import ExtensionRegistry
+
+
+class LabExtension:
+    name = "my-lab"
+    version = "1.0"
+    annotation_keywords = frozenset({"houselight"})
+    annotation_types = {}
+    requires = frozenset()
+
+    def validate(self, annotations):
+        return []
+
+
+registry = ExtensionRegistry.build(LabExtension())
+program = parse('VI 60-s @houselight("off", lux=5)', extensions=registry)
+note = to_dict(program)["schedule"]["annotations"][0]
+print(note["keyword"], note["positional"], note["params"])  # houselight off {'lux': 5}
+```
+
+Pass it to `ExtensionRegistry.build` together with the included extensions to use both. Two extensions cannot claim the same keyword; `build` raises `ValueError`.
 
 ## Limitations
 

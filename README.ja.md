@@ -8,6 +8,7 @@ contingency-dsl-py は、[contingency-dsl](https://github.com/OperantKit/conting
 
 - 単純な `FR 5` から、切り替え遅延 (changeover delay, COD)・制限時間 (limited hold) つきの入れ子の複合スケジュール、二次スケジュール、複数フェーズのデザイン、レスポンデントの手続きまで読めます。
 - 構文の誤りは構文解析の時点で行と列つきで報告し、構文としては通るが言語として誤りの値や名前 (`FR 0`、定義されていない名前など) は `analyze` が見つけます。どちらもセッションの後ではなくファイルを読んだ時点で見つかります。
+- **注釈を自分で定義して足せます。** `@houselight("off", lux=5)` のように、研究室で記録したい項目に名前を付ければ、スケジュールと一緒に読み取って残します。[自分の注釈を足す](#自分の注釈を足す)を見てください。
 - Python の標準ライブラリ以外は何も要りません。
 
 ## インストール
@@ -93,7 +94,35 @@ registry = ExtensionRegistry.build(StimulusExtension())
 program = parse('FR 5 @reinforcer("food")', extensions=registry)
 ```
 
-`contingency_dsl.annotations` には 6 つの拡張が入っています: `StimulusExtension`、`TemporalExtension`、`SubjectsExtension`、`ApparatusExtension`、`ComposedExtension`、`MeasurementExtension`。`contingency_dsl.extensions` の `ExtensionModule` プロトコルを実装すれば自作の拡張を書け、これらと一緒に渡せます。
+`contingency_dsl.annotations` には 6 つの拡張が入っています: `StimulusExtension`、`TemporalExtension`、`SubjectsExtension`、`ApparatusExtension`、`ComposedExtension`、`MeasurementExtension`。
+
+### 自分の注釈を足す
+
+6 つの拡張に無い項目を記録したいときは、自分で定義します。`ExtensionModule` プロトコル (`contingency_dsl.extensions`) の要素を持つクラスを 1 つ書けば使えます。
+
+```python
+from contingency_dsl import parse, to_dict
+from contingency_dsl.extensions import ExtensionRegistry
+
+
+class LabExtension:
+    name = "my-lab"
+    version = "1.0"
+    annotation_keywords = frozenset({"houselight"})
+    annotation_types = {}
+    requires = frozenset()
+
+    def validate(self, annotations):
+        return []
+
+
+registry = ExtensionRegistry.build(LabExtension())
+program = parse('VI 60-s @houselight("off", lux=5)', extensions=registry)
+note = to_dict(program)["schedule"]["annotations"][0]
+print(note["keyword"], note["positional"], note["params"])  # houselight off {'lux': 5}
+```
+
+同梱の拡張と一緒に `ExtensionRegistry.build` へ渡せば、両方を使えます。同じ名前の注釈を 2 つの拡張が持つと、`build` が `ValueError` を出します。
 
 ## 制限
 
