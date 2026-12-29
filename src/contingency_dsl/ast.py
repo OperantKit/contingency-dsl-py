@@ -269,8 +269,35 @@ class IdentifierRef:
     name: str
 
 
+@dataclass(frozen=True)
+class Import:
+    """``import Name from "source"`` at the head of a file.
+
+    Declares that the text uses names a module defines. ``source`` says where
+    the module is; it is kept as written, and nothing is loaded from it.
+    """
+
+    name: str
+    source: str | None = None
+
+
+@dataclass(frozen=True)
+class ExtensionCall:
+    """A schedule an imported module defines: ``Module.Name(args, key=value)``.
+
+    The text can be read without the module, so the arguments are kept as
+    written: numbers, strings, booleans, lists, ``{"value", "time_unit"}``
+    dicts for durations, and schedules.
+    """
+
+    module: str
+    name: str
+    args: tuple = ()
+    params: dict = field(default_factory=dict)
+
+
 # Union type for all schedule expressions (without annotations)
-ScheduleExpr = Union[Atomic, Special, Compound, Modifier, LimitedHold, SecondOrder, IdentifierRef, AversiveSchedule, TimeoutWrapped, ResponseCostWrapped, TrialBased, AdjustingSchedule, InterlockingSchedule]
+ScheduleExpr = Union[Atomic, Special, Compound, Modifier, LimitedHold, SecondOrder, IdentifierRef, AversiveSchedule, TimeoutWrapped, ResponseCostWrapped, TrialBased, AdjustingSchedule, InterlockingSchedule, ExtensionCall]
 
 
 # --- Annotation nodes (extension mechanism, §4.7) ---
@@ -352,3 +379,4 @@ class Program:
     param_decls: tuple[ParamDecl, ...] = ()
     bindings: tuple[Binding, ...] = ()
     schedule: ScheduleExpr = field(default_factory=lambda: Special("EXT"))
+    imports: tuple[Import, ...] = ()

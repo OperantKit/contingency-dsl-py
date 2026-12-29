@@ -7,6 +7,8 @@ resolved by peeking for '(' after parsing the atomic.
 
 from __future__ import annotations
 
+import re
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from .ast import (
@@ -21,7 +23,9 @@ from .ast import (
     CompoundParam,
     DirectionalCOD,
     DirectionalEntry,
+    ExtensionCall,
     IdentifierRef,
+    Import,
     InterlockingSchedule,
     LimitedHold,
     Modifier,
@@ -38,7 +42,7 @@ from .ast import (
     TrialBased,
 )
 from .enums import Combinator, Distribution, Domain, KW_ARG_KEYWORDS, LOWERCASE_RESERVED
-from .errors import ParseError, SourceSpan
+from .errors import ParseError, SemanticError, SourceSpan
 from .experiment import (
     Criterion,
     Experiment,
@@ -536,6 +540,33 @@ def parse(
         ) from None
 
 
+_WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _is_word(tok: Token) -> bool:
+    """Whether the token is spelled like an identifier, whatever its type."""
+    return tok.type != TokenType.STRING_LITERAL and _WORD.fullmatch(tok.value) is not None
+
+
+#: Names of the standard language that the lexer reads as identifiers.
+_STANDARD_NAMES: frozenset[str] = (
+    LOWERCASE_RESERVED
+    | RESPONDENT_PRIMITIVE_NAMES
+    | frozenset(_AVERSIVE_NAME_ALIASES)
+    | frozenset({
+        "Pctl", "MTS", "GoNoGo", "Adj", "Adjusting", "Interlock", "Interlocking",
+        "Lag", "TO", "Timeout", "ResponseCost", "Interp", "Interpolate", "Overlay",
+        "phase", "progressive", "shaping", "experiment",
+    })
+)
+
+#: Tokens that start a plain argument value; anything else is a schedule.
+_PLAIN_VALUE_TOKENS = frozenset({
+    TokenType.NUMBER, TokenType.MINUS, TokenType.STRING_LITERAL,
+    TokenType.LBRACKET, TokenType.DISTRIBUTION_NAME,
+})
+
+
 # Maximum number of open brackets `(`, `[`, `{` that may be unclosed at once.
 # The parser is recursive descent; the most frame-hungry nesting (compound
 # schedules) uses about 3 frames per level, so 200 levels stay well inside
@@ -575,6 +606,7 @@ class _Parser:
         tokens: list[Token],
         *,
         extensions: ExtensionRegistry | None = None,
+        imports: frozenset[str] = frozenset(),
     ) -> None:
         self._tokens = tokens
         self._pos = 0
@@ -586,6 +618,7 @@ class _Parser:
         # experiment-layer parser (e.g. `ADVANCE_SINGLE_STEP`). Flushed into
         # `PhaseSequence.parse_warnings` so the analyzer can surface them.
         self._parse_warnings: list[str] = []
+        self._import_names: frozenset[str] = imports
 
     # --- Token navigation ---
 
@@ -615,36 +648,173 @@ class _Parser:
         while self._peek().type == TokenType.NEWLINE:
             self._advance()
 
+    # --- Imports and the names they bring in ---
+
+    def _parse_imports(self) -> tuple[Import, ...]:
+        """import_decl* where import_decl ::= "import" module_name ("from" string)?
+
+        ``import`` and ``from`` are not reserved: they are read as keywords
+        only here, before anything else in the file.
+        """
+        imports: list[Import] = []
+        while (
+            self._at(TokenType.IDENTIFIER)
+            and self._peek().value == "import"
+            and _is_word(self._tokens[self._pos + 1])
+        ):
+            self._advance()  # import
+            name_tok = self._advance()
+            name = name_tok.value
+            span = SourceSpan(name_tok.line, name_tok.col, len(name))
+            if name_tok.type != TokenType.IDENTIFIER or name in _STANDARD_NAMES:
+                raise SemanticError(
+                    f"IMPORT_RESERVED_NAME: '{name}' is a name of the standard "
+                    "language and cannot name a module",
+                    span,
+                )
+            if name in self._import_names:
+                raise SemanticError(
+                    f"DUPLICATE_IMPORT: '{name}' is already imported", span
+                )
+            source = None
+            if (
+                self._at(TokenType.IDENTIFIER)
+                and self._peek().value == "from"
+                and self._tokens[self._pos + 1].type == TokenType.STRING_LITERAL
+            ):
+                self._advance()  # from
+                source = self._advance().value
+                if not source.strip():
+                    raise SemanticError(
+                        f"IMPORT_EMPTY_SOURCE: the source of '{name}' is empty", span
+                    )
+            self._import_names |= {name}
+            imports.append(Import(name=name, source=source))
+            self._skip_newlines()
+        return tuple(imports)
+
+    def _require_import(self, module_tok: Token) -> None:
+        if module_tok.value not in self._import_names:
+            raise SemanticError(
+                f"UNDECLARED_IMPORT: '{module_tok.value}' is not imported "
+                f"(write 'import {module_tok.value}' at the top of the file)",
+                SourceSpan(module_tok.line, module_tok.col, len(module_tok.value)),
+            )
+
+    def _at_annotation(self) -> bool:
+        """At an ``@`` this parser reads.
+
+        A module's own annotation (``@Module.name``) needs only the import;
+        a bare keyword needs an extension registry.
+        """
+        if not self._at(TokenType.AT):
+            return False
+        return bool(self._extensions) or self._dot_follows(1)
+
+    def _dot_follows(self, offset: int) -> bool:
+        i = self._pos + offset + 1
+        return i < len(self._tokens) and self._tokens[i].type == TokenType.DOT
+
+    def _parse_annotation_keyword(self) -> str:
+        """The keyword after ``@``: registered, or ``Module.name`` of an import."""
+        at_tok = self._advance()  # consume @
+        name_tok = self._peek()
+        if name_tok.type != TokenType.IDENTIFIER:
+            raise ParseError(
+                f"expected annotation name after '@', got {name_tok.type.name} '{name_tok.value}'",
+                SourceSpan(name_tok.line, name_tok.col),
+            )
+        if self._dot_follows(0):
+            self._require_import(self._advance())
+            self._advance()  # .
+            member = self._expect(TokenType.IDENTIFIER, f"annotation name after '{name_tok.value}.'")
+            return f"{name_tok.value}.{member.value}"
+        if name_tok.value not in self._annotation_keywords:
+            raise ParseError(
+                f"unknown annotation '@{name_tok.value}' — "
+                "not registered in any enabled extension",
+                SourceSpan(at_tok.line, at_tok.col, len(name_tok.value) + 1),
+            )
+        self._advance()  # consume name
+        return name_tok.value
+
+    def _parse_extension_call(self) -> ExtensionCall:
+        """extension_call ::= module_name "." ident "(" extension_args? ")" """
+        module_tok = self._advance()
+        self._require_import(module_tok)
+        self._advance()  # .
+        name = self._expect(TokenType.IDENTIFIER, f"name after '{module_tok.value}.'").value
+        where = f"{module_tok.value}.{name}"
+        self._expect(TokenType.LPAREN, f"'(' after '{where}'")
+        args: list = []
+        params: dict = {}
+        while not self._at(TokenType.RPAREN):
+            if args or params:
+                self._expect(TokenType.COMMA, f"{where} arguments")
+            key_tok = self._peek()
+            if _is_word(key_tok) and self._tokens[self._pos + 1].type == TokenType.EQUALS:
+                if key_tok.value in params:
+                    raise ParseError(
+                        f"argument '{key_tok.value}' of {where} is given twice",
+                        SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
+                    )
+                self._advance()
+                self._advance()  # =
+                params[key_tok.value] = self._parse_extension_value()
+            elif params:
+                raise ParseError(
+                    f"a positional argument of {where} follows a named one",
+                    SourceSpan(key_tok.line, key_tok.col),
+                )
+            else:
+                args.append(self._parse_extension_value())
+        self._advance()  # )
+        return ExtensionCall(
+            module=module_tok.value, name=name, args=tuple(args), params=params
+        )
+
+    def _parse_extension_value(self):
+        """A plain value, or a schedule."""
+        tok = self._peek()
+        plain = tok.type in _PLAIN_VALUE_TOKENS or (
+            tok.type == TokenType.IDENTIFIER and tok.value in ("true", "false")
+        )
+        return self._parse_annotation_value() if plain else self._parse_schedule()
+
     # --- Grammar productions ---
 
     def parse_program(self) -> Program | PhaseSequence | Paper:
         """Top-level dispatch between single-schedule, phase-sequence, and
         paper forms.
 
-        file ::= paper | experiment_body | program
+        file ::= import_decl* (paper | experiment_body | program)
         paper           ::= program_annotation* experiment_decl+
         experiment_decl ::= "experiment" experiment_label ":" experiment_body
         """
         self._skip_newlines()
+        imports = self._parse_imports()
 
         program_annotations: list[Annotation] = []
 
         # Parse program-level annotations: @keyword(...)
-        if self._extensions:
-            while self._at(TokenType.AT):
-                program_annotations.append(self._parse_program_annotation())
-                self._skip_newlines()
+        while self._at_annotation():
+            program_annotations.append(self._parse_program_annotation())
+            self._skip_newlines()
 
         # Paper form: one or more `experiment <label>:` blocks at top level.
         if self._at(TokenType.EXPERIMENT):
-            return self._parse_paper(
-                shared_annotations=tuple(program_annotations)
+            return replace(
+                self._parse_paper(shared_annotations=tuple(program_annotations)),
+                imports=imports,
             )
 
         # Experiment-body (phase sequence) form.
         if self._at(TokenType.PHASE, TokenType.SHAPING, TokenType.PROGRESSIVE):
-            return self._parse_phase_sequence(
-                shared_annotations=tuple(program_annotations)
+            return replace(
+                self._parse_phase_sequence(
+                    shared_annotations=tuple(program_annotations)
+                ),
+                imports=imports,
             )
 
         param_decls: list[ParamDecl] = []
@@ -688,6 +858,7 @@ class _Parser:
             param_decls=tuple(param_decls),
             bindings=tuple(bindings),
             schedule=schedule,
+            imports=imports,
         )
 
     # --- Experiment-layer productions ---
@@ -789,10 +960,9 @@ class _Parser:
         self._skip_newlines()
 
         exp_annotations: list[Annotation] = []
-        if self._extensions:
-            while self._at(TokenType.AT):
-                exp_annotations.append(self._parse_program_annotation())
-                self._skip_newlines()
+        while self._at_annotation():
+            exp_annotations.append(self._parse_program_annotation())
+            self._skip_newlines()
 
         body: Program | PhaseSequence
         if self._at(TokenType.PHASE, TokenType.SHAPING, TokenType.PROGRESSIVE):
@@ -911,7 +1081,7 @@ class _Parser:
                 schedule_set = True
                 continue
 
-            if tok.type == TokenType.AT and self._extensions:
+            if self._at_annotation():
                 phase_annotations.append(self._parse_program_annotation())
                 continue
 
@@ -1096,7 +1266,7 @@ class _Parser:
                     )
                 continue
 
-            if tok.type == TokenType.AT and self._extensions:
+            if self._at_annotation():
                 phase_annotations.append(self._parse_program_annotation())
                 continue
 
@@ -1326,13 +1496,15 @@ class _Parser:
         # Append EOF so the nested parser knows where to stop.
         eof_line = substituted[-1].line if substituted else 1
         substituted.append(Token(TokenType.EOF, "", eof_line, 1))
-        sub_parser = _Parser(substituted, extensions=self._extensions)
+        sub_parser = _Parser(
+            substituted, extensions=self._extensions, imports=self._import_names
+        )
         schedule = sub_parser._parse_schedule()
         # The template may have trailing annotations on their own logical
         # line (e.g. `@reinforcer("drug", dose="{dose}mg/kg")`); consume them
         # across NEWLINE boundaries and wrap the schedule accordingly.
         sub_parser._skip_newlines()
-        if self._extensions and sub_parser._at(TokenType.AT):
+        if sub_parser._at_annotation():
             trailing_annotations = sub_parser._parse_annotations()
             if trailing_annotations:
                 if isinstance(schedule, AnnotatedSchedule):
@@ -1440,7 +1612,7 @@ class _Parser:
                 stability = self._parse_stability_call()
                 continue
 
-            if tok.type == TokenType.AT and self._extensions:
+            if self._at_annotation():
                 phase_annotations.append(self._parse_program_annotation())
                 continue
 
@@ -1739,7 +1911,7 @@ class _Parser:
 
     def _maybe_wrap_annotations(self, expr: ScheduleExpr) -> ScheduleExpr:
         """Parse optional annotations and wrap expr if any are found."""
-        if not self._extensions or not self._at(TokenType.AT):
+        if not self._at_annotation():
             return expr
         annotations = self._parse_annotations()
         if not annotations:
@@ -1749,24 +1921,8 @@ class _Parser:
     def _parse_annotations(self) -> list[Annotation]:
         """annotation* ::= ("@" annotation_name "(" annotation_args ")")*"""
         annotations: list[Annotation] = []
-        while self._at(TokenType.AT):
-            at_tok = self._advance()  # consume @
-
-            # annotation_name must be a known keyword from registered extensions
-            name_tok = self._peek()
-            if name_tok.type != TokenType.IDENTIFIER:
-                raise ParseError(
-                    f"expected annotation name after '@', got {name_tok.type.name} '{name_tok.value}'",
-                    SourceSpan(name_tok.line, name_tok.col),
-                )
-            if name_tok.value not in self._annotation_keywords:
-                raise ParseError(
-                    f"unknown annotation '@{name_tok.value}' — "
-                    "not registered in any enabled extension",
-                    SourceSpan(at_tok.line, at_tok.col, len(name_tok.value) + 1),
-                )
-            self._advance()  # consume name
-            keyword = name_tok.value
+        while self._at_annotation():
+            keyword = self._parse_annotation_keyword()
 
             positional = None
             params: dict = {}
@@ -1809,21 +1965,7 @@ class _Parser:
 
     def _parse_program_annotation(self) -> Annotation:
         """Parse a program-level annotation: @keyword(...) before param_decls."""
-        at_tok = self._advance()  # consume @
-        name_tok = self._peek()
-        if name_tok.type != TokenType.IDENTIFIER:
-            raise ParseError(
-                f"expected annotation name after '@', got {name_tok.type.name} '{name_tok.value}'",
-                SourceSpan(name_tok.line, name_tok.col),
-            )
-        if name_tok.value not in self._annotation_keywords:
-            raise ParseError(
-                f"unknown annotation '@{name_tok.value}' — "
-                "not registered in any enabled extension",
-                SourceSpan(at_tok.line, at_tok.col, len(name_tok.value) + 1),
-            )
-        self._advance()  # consume name
-        keyword = name_tok.value
+        keyword = self._parse_annotation_keyword()
 
         positional = None
         params: dict = {}
@@ -2011,6 +2153,8 @@ class _Parser:
                 respondent = try_parse_respondent(self)
                 if respondent is not None:
                     return respondent
+            if self._dot_follows(0):
+                return self._parse_extension_call()
             self._advance()
             ref = IdentifierRef(name=tok.value)
             # Second-order form with an IdentifierRef as the overall:

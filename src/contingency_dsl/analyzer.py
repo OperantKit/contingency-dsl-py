@@ -22,6 +22,7 @@ from .ast import (
     Compound,
     CompoundParam,
     DirectionalCOD,
+    ExtensionCall,
     IdentifierRef,
     InterlockingSchedule,
     LimitedHold,
@@ -182,6 +183,7 @@ def analyze(program):
             param_decls=tuple(preserved_decls),
             bindings=(),
             schedule=schedule,
+            imports=program.imports,
         ),
         warnings=warns,
     )
@@ -1265,11 +1267,33 @@ def _substitute(
             refs.update(inner_refs)
             return AnnotatedSchedule(expr=new_inner, annotations=anns), refs
 
+        case ExtensionCall():
+            def substituted(value):
+                new_value, value_refs = _substitute(value, env)
+                refs.update(value_refs)
+                return new_value
+
+            return _map_extension_schedules(expr, substituted), refs
+
         case Atomic() | Special() | Modifier():
             return expr, refs
 
         case _:
             return expr, refs
+
+
+def _map_extension_schedules(call: ExtensionCall, change) -> ExtensionCall:
+    """Apply ``change`` to the arguments of ``call`` that are schedules."""
+    def changed(value):
+        plain = isinstance(value, (bool, int, float, str, dict, list))
+        return value if plain else change(value)
+
+    return ExtensionCall(
+        module=call.module,
+        name=call.name,
+        args=tuple(changed(a) for a in call.args),
+        params={k: changed(v) for k, v in call.params.items()},
+    )
 
 
 #: Largest number of copies Repeat may expand to, counting nested Repeats as
@@ -1328,6 +1352,9 @@ def _expand_repeats(expr: ScheduleExpr, outer: int = 1) -> ScheduleExpr:
 
         case AnnotatedSchedule(expr=inner, annotations=anns):
             return AnnotatedSchedule(expr=_expand_repeats(inner, outer), annotations=anns)
+
+        case ExtensionCall():
+            return _map_extension_schedules(expr, lambda e: _expand_repeats(e, outer))
 
         case _:
             return expr

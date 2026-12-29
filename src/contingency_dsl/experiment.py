@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Union
 
-from .ast import Annotation, ScheduleExpr
+from .ast import Annotation, Import, ScheduleExpr
 
 
 # --- Stopping criteria ---
@@ -122,6 +122,7 @@ class PhaseSequence:
     phases: tuple[Phase, ...]
     shared_annotations: tuple[Annotation, ...] = ()
     parse_warnings: tuple[str, ...] = ()
+    imports: tuple[Import, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -146,3 +147,4 @@ class Paper:
 
     experiments: tuple[Experiment, ...]
     shared_annotations: tuple[Annotation, ...] = ()
+    imports: tuple[Import, ...] = ()

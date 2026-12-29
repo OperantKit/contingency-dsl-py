@@ -13,7 +13,9 @@ from .ast import (
     Binding,
     Compound,
     CompoundParam,
+    ExtensionCall,
     IdentifierRef,
+    Import,
     LimitedHold,
     Modifier,
     ParamDecl,
@@ -60,10 +62,24 @@ def format_program(program: Program | PhaseSequence | Paper) -> str:
     ``progressive`` steps are written as one ``phase`` each.
     """
     if isinstance(program, PhaseSequence):
-        return _fmt_phase_sequence(program)
-    if isinstance(program, Paper):
-        return _fmt_paper(program)
-    return _fmt_single_program(program)
+        text = _fmt_phase_sequence(program)
+    elif isinstance(program, Paper):
+        text = _fmt_paper(program)
+    else:
+        text = _fmt_single_program(program)
+    if not program.imports:
+        return text
+    return "\n".join(_fmt_import(i) for i in program.imports) + "\n\n" + text
+
+
+def _fmt_import(imp: Import) -> str:
+    return f"import {imp.name}" + (f' from "{imp.source}"' if imp.source else "")
+
+
+def _fmt_extension_value(value) -> str:
+    if isinstance(value, (bool, int, float, str, dict, list)):
+        return _fmt_ann_value(value)
+    return format_expr(value)
 
 
 def _fmt_single_program(program: Program) -> str:
@@ -297,6 +313,11 @@ def format_expr(expr: ScheduleExpr) -> str:
 
         case IdentifierRef(name=name):
             return name
+
+        case ExtensionCall(module=module, name=name, args=args, params=params):
+            shown = [_fmt_extension_value(a) for a in args]
+            shown += [f"{k}={_fmt_extension_value(v)}" for k, v in params.items()]
+            return f"{module}.{name}({', '.join(shown)})"
 
         case AversiveSchedule(kind=kind, params=params):
             args = []

@@ -16,7 +16,9 @@ from .ast import (
     CompoundParam,
     DirectionalCOD,
     DirectionalEntry,
+    ExtensionCall,
     IdentifierRef,
+    Import,
     LimitedHold,
     Modifier,
     ParamDecl,
@@ -106,7 +108,36 @@ def to_dict(program: Program | PhaseSequence | Paper) -> dict:
     }
     if hoisted_annotations:
         d["annotations"] = hoisted_annotations
+    return _with_imports(d, program.imports)
+
+
+def _with_imports(d: dict, imports: tuple[Import, ...]) -> dict:
+    """Add ``imports`` when there are any; a file without them has no field."""
+    if imports:
+        d["imports"] = [
+            {"type": "Import", "name": i.name}
+            | ({"source": i.source} if i.source is not None else {})
+            for i in imports
+        ]
     return d
+
+
+def _imports_from_dict(d: dict) -> tuple[Import, ...]:
+    return tuple(
+        Import(name=i["name"], source=i.get("source")) for i in d.get("imports", [])
+    )
+
+
+def _extension_value_to_dict(value):
+    if isinstance(value, (bool, int, float, str, dict, list)):
+        return value
+    return _expr_to_dict(value)
+
+
+def _extension_value_from_dict(value):
+    if isinstance(value, dict) and "type" in value:
+        return _expr_from_dict(value)
+    return value
 
 
 def _phase_sequence_to_dict(seq: PhaseSequence) -> dict:
@@ -118,7 +149,7 @@ def _phase_sequence_to_dict(seq: PhaseSequence) -> dict:
         "shared_param_decls": [],
         "phases": [_phase_to_dict(p) for p in seq.phases],
     }
-    return d
+    return _with_imports(d, seq.imports)
 
 
 def _paper_to_dict(paper: Paper) -> dict:
@@ -129,7 +160,7 @@ def _paper_to_dict(paper: Paper) -> dict:
         ],
         "experiments": [_experiment_to_dict(e) for e in paper.experiments],
     }
-    return d
+    return _with_imports(d, paper.imports)
 
 
 def _experiment_to_dict(exp: Experiment) -> dict:
@@ -287,6 +318,15 @@ def _expr_to_dict(expr: ScheduleExpr) -> dict:
 
         case IdentifierRef(name=name):
             return {"type": "IdentifierRef", "name": name}
+
+        case ExtensionCall(module=module, name=name, args=args, params=params):
+            return {
+                "type": "ExtensionCall",
+                "module": module,
+                "name": name,
+                "args": [_extension_value_to_dict(a) for a in args],
+                "params": {k: _extension_value_to_dict(v) for k, v in params.items()},
+            }
 
         case AversiveSchedule(kind=kind, params=params):
             return {
@@ -579,6 +619,7 @@ def _phase_sequence_from_dict(d: dict) -> PhaseSequence:
         shared_annotations=tuple(
             _annotation_from_dict(a) for a in d.get("shared_annotations", [])
         ),
+        imports=_imports_from_dict(d),
     )
 
 
@@ -588,6 +629,7 @@ def _paper_from_dict(d: dict) -> Paper:
         shared_annotations=tuple(
             _annotation_from_dict(a) for a in d.get("shared_annotations", [])
         ),
+        imports=_imports_from_dict(d),
     )
 
 
@@ -664,6 +706,7 @@ def _program_from_dict(d: dict) -> Program:
         param_decls=tuple(_param_decl_from_dict(pd) for pd in d.get("param_decls", [])),
         bindings=tuple(_binding_from_dict(b) for b in d.get("bindings", [])),
         schedule=schedule,
+        imports=_imports_from_dict(d),
     )
 
 
@@ -791,6 +834,14 @@ def _expr_from_dict_inner(d: dict) -> ScheduleExpr:
 
     if t == "IdentifierRef":
         return IdentifierRef(name=d["name"])
+
+    if t == "ExtensionCall":
+        return ExtensionCall(
+            module=d["module"],
+            name=d["name"],
+            args=tuple(_extension_value_from_dict(a) for a in d["args"]),
+            params={k: _extension_value_from_dict(v) for k, v in d["params"].items()},
+        )
 
     if t == "PairForwardDelay":
         return PairForwardDelay(
