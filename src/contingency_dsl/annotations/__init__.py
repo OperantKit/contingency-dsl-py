@@ -8,6 +8,7 @@ These implement the core vocabulary of `@`-prefixed annotations defined in
 - subjects:    subject characteristics and establishing operations
 - apparatus:   physical apparatus binding
 - context:     environmental context (@context)
+- design:      how the conditions were run (@session_days, @exposures, @counterbalance)
 - composed:    composed operant x respondent markers (@omission, @avoidance)
 - measurement: dependent measure quantification
 """
@@ -15,6 +16,7 @@ These implement the core vocabulary of `@`-prefixed annotations defined in
 from .apparatus import ApparatusExtension
 from .composed import ComposedExtension
 from .context import ContextExtension
+from .design import DesignExtension
 from .measurement import MeasurementExtension
 from .stimulus import StimulusExtension
 from .subjects import SubjectsExtension
@@ -24,6 +26,7 @@ __all__ = [
     "ApparatusExtension",
     "ComposedExtension",
     "ContextExtension",
+    "DesignExtension",
     "MeasurementExtension",
     "StimulusExtension",
     "SubjectsExtension",

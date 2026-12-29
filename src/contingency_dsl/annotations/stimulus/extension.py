@@ -1,6 +1,6 @@
 """StimulusExtension — implements ExtensionModule for stimulus-ext.
 
-Provides @reinforcer, @sd, @operandum, @brief annotations.
+Provides @reinforcer, @sd, @operandum, @brief, @signal annotations.
 """
 
 from __future__ import annotations
@@ -9,6 +9,7 @@ from typing import Any, ClassVar, Mapping, Sequence
 
 from contingency_dsl.ast import AnnotatedSchedule, Annotation, ScheduleExpr
 
+from .._rules import STIMULUS, validate_rules
 from .types import (
     BriefAnnotation,
     OperandumAnnotation,
@@ -26,10 +27,14 @@ class StimulusExtension:
 
     name: ClassVar[str] = "stimulus-ext"
     version: ClassVar[str] = "0.1.0"
+    annotation_categories: ClassVar[Mapping[str, str]] = {
+        **dict.fromkeys(("reinforcer", "sd", "brief", *STIMULUS), "procedure"),
+        "operandum": "apparatus",
+    }
 
     @property
     def annotation_keywords(self) -> frozenset[str]:
-        return frozenset({"reinforcer", "sd", "operandum", "brief"})
+        return frozenset({"reinforcer", "sd", "operandum", "brief"}) | STIMULUS.keys()
 
     @property
     def annotation_types(self) -> Mapping[str, type]:
@@ -73,7 +78,7 @@ class StimulusExtension:
                     f"backup reinforcer '{ref}' referenced but not declared"
                 )
 
-        return diagnostics
+        return diagnostics + validate_rules(annotations, STIMULUS)
 
     @property
     def requires(self) -> frozenset[str]:

@@ -1,6 +1,7 @@
 """TemporalExtension — implements ExtensionModule for temporal-ext.
 
-Provides @clock, @warmup, @algorithm annotations.
+Provides @clock, @warmup, @algorithm, @post_blackout, @iti,
+@random_timer annotations.
 Schema: contingency-dsl/schema/annotations/procedure-temporal.schema.json.
 """
 from __future__ import annotations
@@ -10,6 +11,7 @@ from typing import Any, ClassVar, Mapping, Sequence
 from contingency_dsl.ast import Annotation, Program
 from contingency_dsl.extensions import ExtensionModule
 
+from .._rules import TEMPORAL, validate_rules
 from .types import (
     AlgorithmAnnotation,
     ClockAnnotation,
@@ -32,10 +34,13 @@ class TemporalExtension:
 
     name: ClassVar[str] = "temporal-ext"
     version: ClassVar[str] = "0.1.0"
+    annotation_categories: ClassVar[Mapping[str, str]] = dict.fromkeys(
+        ("clock", "warmup", "algorithm", *TEMPORAL), "procedure"
+    )
 
     @property
     def annotation_keywords(self) -> frozenset[str]:
-        return frozenset({"clock", "warmup", "algorithm"})
+        return frozenset({"clock", "warmup", "algorithm"}) | TEMPORAL.keys()
 
     @property
     def annotation_types(self) -> Mapping[str, type]:
@@ -71,7 +76,7 @@ class TemporalExtension:
             diagnostics.append(
                 "CLOCK_MULTIPLE: at most one @clock annotation is permitted per program"
             )
-        return diagnostics
+        return diagnostics + validate_rules(annotations, TEMPORAL)
 
     @property
     def requires(self) -> frozenset[str]:

@@ -30,6 +30,7 @@ from contingency_dsl.annotations import (
     ApparatusExtension,
     ComposedExtension,
     ContextExtension,
+    DesignExtension,
     MeasurementExtension,
     StimulusExtension,
     SubjectsExtension,
@@ -43,6 +44,7 @@ _REAL_EXTENSIONS: tuple = (
     ApparatusExtension(),
     ComposedExtension(),
     ContextExtension(),
+    DesignExtension(),
     MeasurementExtension(),
 )
 

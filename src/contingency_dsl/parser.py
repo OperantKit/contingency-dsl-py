@@ -58,6 +58,7 @@ from .experiment import (
 from .lexer import check_number_literal, is_ascii_digits, tokenize
 from .respondent_parser import RESPONDENT_PRIMITIVE_NAMES, try_parse_respondent
 from .tokens import Token, TokenType
+from .extensions import ANNOTATION_CATEGORIES
 
 if TYPE_CHECKING:
     from .extensions import ExtensionRegistry
@@ -558,6 +559,7 @@ _STANDARD_NAMES: frozenset[str] = (
         "Lag", "TO", "Timeout", "ResponseCost", "Interp", "Interpolate", "Overlay",
         "phase", "progressive", "shaping", "experiment",
     })
+    | ANNOTATION_CATEGORIES
 )
 
 #: Tokens that start a plain argument value; anything else is a schedule.
@@ -716,7 +718,11 @@ class _Parser:
         return i < len(self._tokens) and self._tokens[i].type == TokenType.DOT
 
     def _parse_annotation_keyword(self) -> str:
-        """The keyword after ``@``: registered, or ``Module.name`` of an import."""
+        """The keyword after ``@``: registered, or ``Module.name`` of an import.
+
+        ``@category.name`` is the full name of a standard annotation and gives
+        the same keyword as ``@name``.
+        """
         at_tok = self._advance()  # consume @
         name_tok = self._peek()
         if name_tok.type != TokenType.IDENTIFIER:
@@ -725,9 +731,22 @@ class _Parser:
                 SourceSpan(name_tok.line, name_tok.col),
             )
         if self._dot_follows(0):
-            self._require_import(self._advance())
+            standard = name_tok.value in ANNOTATION_CATEGORIES
+            if not standard:
+                self._require_import(name_tok)
+            self._advance()
             self._advance()  # .
             member = self._expect(TokenType.IDENTIFIER, f"annotation name after '{name_tok.value}.'")
+            if standard:
+                categories = self._extensions.annotation_categories if self._extensions else {}
+                actual = categories.get(member.value)
+                if actual != name_tok.value:
+                    raise ParseError(
+                        f"unknown annotation '@{name_tok.value}.{member.value}'"
+                        + (f" — it is '@{actual}.{member.value}'" if actual else ""),
+                        SourceSpan(at_tok.line, at_tok.col, len(f"{name_tok.value}.{member.value}") + 1),
+                    )
+                return member.value
             return f"{name_tok.value}.{member.value}"
         if name_tok.value not in self._annotation_keywords:
             raise ParseError(

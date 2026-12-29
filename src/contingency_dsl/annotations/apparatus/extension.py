@@ -1,6 +1,6 @@
 """ApparatusExtension — implements ExtensionModule for apparatus-ext.
 
-Provides @chamber, @interface, @hardware (alias @hw) annotations.
+Provides @chamber, @interface, @hardware (alias @hw), @feeder, @retracted annotations.
 Schema: contingency-dsl/schema/annotations/apparatus.schema.json.
 """
 from __future__ import annotations
@@ -10,6 +10,7 @@ from typing import Any, ClassVar, Mapping, Sequence
 from contingency_dsl.ast import Annotation, Program
 from contingency_dsl.extensions import ExtensionModule
 
+from .._rules import APPARATUS, validate_rules
 from .types import (
     ApparatusDeclarationSet,
     ChamberAnnotation,
@@ -31,10 +32,13 @@ class ApparatusExtension:
 
     name: ClassVar[str] = "apparatus-ext"
     version: ClassVar[str] = "0.1.0"
+    annotation_categories: ClassVar[Mapping[str, str]] = dict.fromkeys(
+        ("chamber", "interface", "hardware", "hw", *APPARATUS), "apparatus"
+    )
 
     @property
     def annotation_keywords(self) -> frozenset[str]:
-        return frozenset({"chamber", "interface", "hardware", "hw"})
+        return frozenset({"chamber", "interface", "hardware", "hw"}) | APPARATUS.keys()
 
     @property
     def annotation_types(self) -> Mapping[str, type]:
@@ -100,7 +104,7 @@ class ApparatusExtension:
                 "declaration; specify only one"
             )
 
-        return diagnostics
+        return diagnostics + validate_rules(annotations, APPARATUS)
 
     @property
     def requires(self) -> frozenset[str]:

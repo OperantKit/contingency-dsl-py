@@ -30,7 +30,7 @@ class TestSubjectsExtensionProtocol:
 
     def test_annotation_keywords(self) -> None:
         ext = SubjectsExtension()
-        assert ext.annotation_keywords == frozenset(
+        assert ext.annotation_keywords >= frozenset(
             {"species", "strain", "deprivation", "history", "n"}
         )
 

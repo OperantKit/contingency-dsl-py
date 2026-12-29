@@ -28,7 +28,7 @@ class TestTemporalExtensionProtocol:
 
     def test_annotation_keywords(self) -> None:
         ext = TemporalExtension()
-        assert ext.annotation_keywords == frozenset({"clock", "warmup", "algorithm"})
+        assert ext.annotation_keywords >= frozenset({"clock", "warmup", "algorithm"})
 
     def test_annotation_types_mapping(self) -> None:
         ext = TemporalExtension()

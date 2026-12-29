@@ -28,7 +28,7 @@ class TestApparatusExtensionProtocol:
 
     def test_annotation_keywords(self) -> None:
         ext = ApparatusExtension()
-        assert ext.annotation_keywords == frozenset(
+        assert ext.annotation_keywords >= frozenset(
             {"chamber", "interface", "hardware", "hw"}
         )
 

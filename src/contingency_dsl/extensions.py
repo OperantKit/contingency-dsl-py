@@ -28,6 +28,13 @@ from dataclasses import dataclass, field
 from typing import Any, ClassVar, Mapping, Protocol, Sequence, runtime_checkable
 
 
+#: The sections of a Method that classify the standard annotations. Each is
+#: also the first part of a full name: ``@subjects.species`` is ``@species``.
+ANNOTATION_CATEGORIES: frozenset[str] = frozenset(
+    {"subjects", "apparatus", "procedure", "measurement"}
+)
+
+
 class CyclicDependencyError(ValueError):
     """Raised when extension dependencies form a cycle."""
 
@@ -135,6 +142,8 @@ class ExtensionRegistry:
     all_annotation_keywords: frozenset[str] = frozenset()
     all_primitive_keywords: frozenset[str] = frozenset()
     _primitive_owner: Mapping[str, ExtensionModule] = field(default_factory=dict)
+    annotation_categories: Mapping[str, str] = field(default_factory=dict)
+    """The category of each keyword whose extension declares ``annotation_categories``."""
 
     @staticmethod
     def build(*extensions: ExtensionModule) -> ExtensionRegistry:
@@ -222,6 +231,11 @@ class ExtensionRegistry:
             all_annotation_keywords=frozenset(all_keywords),
             all_primitive_keywords=frozenset(all_primitives),
             _primitive_owner=primitive_owner,
+            annotation_categories={
+                keyword: category
+                for ext in extensions
+                for keyword, category in getattr(ext, "annotation_categories", {}).items()
+            },
         )
 
     def get(self, name: str) -> ExtensionModule:

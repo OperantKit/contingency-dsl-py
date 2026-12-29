@@ -17,6 +17,7 @@ class ContextExtension:
 
     name: ClassVar[str] = "context-ext"
     version: ClassVar[str] = "0.1.0"
+    annotation_categories: ClassVar[Mapping[str, str]] = {"context": "procedure"}
 
     @property
     def annotation_keywords(self) -> frozenset[str]:

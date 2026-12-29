@@ -18,6 +18,24 @@ from .types import (
 from .validator import validate_measurement_annotation
 
 
+_KEYWORDS: frozenset[str] = frozenset({
+    # Phase 1 — validated
+    "session_end",
+    "baseline",
+    "steady_state",
+    # Phase 2 — registered but not yet validated
+    "dependent_measure",
+    "training_volume",
+    "microstructure",
+    "phase_end",
+    "logging",
+    "iri_window",
+    "warmup_exclude",
+    "session",
+    "probe_policy",
+})
+
+
 class MeasurementExtension:
     """Measurement dimension extension (JEAB Methods: Measurement section).
 
@@ -30,23 +48,11 @@ class MeasurementExtension:
 
     name: ClassVar[str] = "measurement-ext"
     version: ClassVar[str] = "0.1.0"
+    annotation_categories: ClassVar[Mapping[str, str]] = dict.fromkeys(_KEYWORDS, "measurement")
 
     @property
     def annotation_keywords(self) -> frozenset[str]:
-        return frozenset({
-            # Phase 1 — validated
-            "session_end",
-            "baseline",
-            "steady_state",
-            # Phase 2 — registered but not yet validated
-            "dependent_measure",
-            "training_volume",
-            "microstructure",
-            "phase_end",
-            "logging",
-            "iri_window",
-            "warmup_exclude",
-        })
+        return _KEYWORDS
 
     @property
     def annotation_types(self) -> Mapping[str, type]:

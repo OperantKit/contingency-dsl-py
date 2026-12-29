@@ -94,7 +94,19 @@ registry = ExtensionRegistry.build(StimulusExtension())
 program = parse('FR 5 @reinforcer("food")', extensions=registry)
 ```
 
-Seven extensions are included in `contingency_dsl.annotations`: `StimulusExtension`, `TemporalExtension`, `SubjectsExtension`, `ApparatusExtension`, `ComposedExtension`, `ContextExtension`, and `MeasurementExtension`.
+Eight extensions are included in `contingency_dsl.annotations`: `StimulusExtension`, `TemporalExtension`, `SubjectsExtension`, `ApparatusExtension`, `ComposedExtension`, `ContextExtension`, `DesignExtension`, and `MeasurementExtension`.
+
+An annotation has a full name that begins with its section of the Method: `subjects`, `apparatus`, `procedure` or `measurement`. The short name is the same annotation, as an imported class is in Java:
+
+```python
+from contingency_dsl import ExtensionRegistry, parse
+from contingency_dsl.annotations import SubjectsExtension
+
+registry = ExtensionRegistry.build(SubjectsExtension())
+full = parse('@subjects.species("rat") @subjects.sex("male")\nFR 5', extensions=registry)
+short = parse('@species("rat") @sex("male")\nFR 5', extensions=registry)
+print(full == short)  # True
+```
 
 ### Imports
 
@@ -117,7 +129,7 @@ The parser reads such a file without the module and keeps the arguments as writt
 
 ### Your own annotations
 
-When your lab needs to record something the seven do not cover, define it. A class with the members of the `ExtensionModule` protocol (`contingency_dsl.extensions`) is enough:
+When your lab needs to record something the eight do not cover, define it. A class with the members of the `ExtensionModule` protocol (`contingency_dsl.extensions`) is enough:
 
 ```python
 from contingency_dsl import parse, to_dict
@@ -147,7 +159,7 @@ Pass it to `ExtensionRegistry.build` together with the included extensions to us
 
 - This package reads schedules; it does not run them. To decide when a reinforcer is delivered, use [contingency-py](https://github.com/OperantKit/contingency-py).
 - Annotated text without a registry fails with a syntax error at the `@` (for example `unexpected token after schedule: AT '@'`), not with a message about the missing extension.
-- Not every construct in the specification is read. The respondent annotations `@cs` and `@us` are not covered by the seven included extensions, and the Pavlovian procedures of [contingency-respondent-dsl](https://github.com/OperantKit/contingency-respondent-dsl) (such as `Renewal(...)`) are not read: `parse` accepts `Renewal(ABA)` as a second-order schedule of two names, and `analyze` rejects it as an undefined identifier.
+- Not every construct in the specification is read. The respondent annotations `@cs` and `@us` are not covered by the eight included extensions, and the Pavlovian procedures of [contingency-respondent-dsl](https://github.com/OperantKit/contingency-respondent-dsl) (such as `Renewal(...)`) are not read: `parse` accepts `Renewal(ABA)` as a second-order schedule of two names, and `analyze` rejects it as an undefined identifier.
 
 ## For contributors
 

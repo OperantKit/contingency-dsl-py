@@ -1,6 +1,7 @@
 """SubjectsExtension — implements ExtensionModule for subjects-ext.
 
-Provides @species, @strain, @deprivation, @history, @n annotations.
+Provides @species, @strain, @deprivation, @history, @n, @sex, @age, @housing, @body_weight,
+@prefeeding, @pretraining annotations.
 Schema: contingency-dsl/schema/annotations/subjects.schema.json.
 """
 from __future__ import annotations
@@ -10,6 +11,7 @@ from typing import Any, ClassVar, Mapping, Sequence
 from contingency_dsl.ast import Annotation, Program
 from contingency_dsl.extensions import ExtensionModule
 
+from .._rules import SUBJECTS, validate_rules
 from .types import (
     DeprivationAnnotation,
     HistoryAnnotation,
@@ -36,10 +38,11 @@ class SubjectsExtension:
 
     name: ClassVar[str] = "subjects-ext"
     version: ClassVar[str] = "0.1.0"
+    annotation_categories: ClassVar[Mapping[str, str]] = dict.fromkeys(_KEYWORDS | SUBJECTS.keys(), "subjects")
 
     @property
     def annotation_keywords(self) -> frozenset[str]:
-        return _KEYWORDS
+        return _KEYWORDS | SUBJECTS.keys()
 
     @property
     def annotation_types(self) -> Mapping[str, type]:
@@ -90,7 +93,7 @@ class SubjectsExtension:
                     f"{kw.upper()}_MULTIPLE: at most one @{kw} annotation is "
                     f"permitted per program"
                 )
-        return diagnostics
+        return diagnostics + validate_rules(annotations, SUBJECTS)
 
     @property
     def requires(self) -> frozenset[str]:
