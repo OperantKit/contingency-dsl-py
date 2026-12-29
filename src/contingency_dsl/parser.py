@@ -51,7 +51,7 @@ from .experiment import (
     PhaseSequence,
     Stability,
 )
-from .lexer import tokenize
+from .lexer import check_number_literal, is_ascii_digits, tokenize
 from .respondent_parser import RESPONDENT_PRIMITIVE_NAMES, try_parse_respondent
 from .tokens import Token, TokenType
 
@@ -2005,7 +2005,7 @@ class _Parser:
                 return self._parse_adjusting_schedule()
             if tok.value in ("Interlock", "Interlocking") and next_is_lparen:
                 return self._parse_interlocking_schedule()
-            if tok.value == "Lag" or (tok.value.startswith("Lag") and tok.value[3:].isdigit()):
+            if tok.value == "Lag" or (tok.value.startswith("Lag") and is_ascii_digits(tok.value[3:])):
                 return self._parse_lag()
             if tok.value in RESPONDENT_PRIMITIVE_NAMES:
                 respondent = try_parse_respondent(self)
@@ -2220,6 +2220,7 @@ class _Parser:
         length = 1
         seen: set[str] = set()
         if head_tok.value != "Lag":
+            check_number_literal(head_tok.value[3:], head_tok.line, head_tok.col + 3)
             n_value = int(head_tok.value[3:])
         elif self._at(TokenType.LPAREN):
             self._advance()

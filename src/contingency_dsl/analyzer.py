@@ -1272,14 +1272,28 @@ def _substitute(
             return expr, refs
 
 
-def _expand_repeats(expr: ScheduleExpr) -> ScheduleExpr:
-    """Expand Repeat(n, S) -> Tand(S, ..., S) [n copies]."""
+#: Largest number of copies Repeat may expand to, counting nested Repeats as
+#: a product (``Repeat(100, Repeat(100, S))`` makes 10000 copies of S). The
+#: expansion builds every copy, so time and memory grow with the count.
+MAX_REPEAT_EXPANSION = 10000
+
+
+def _expand_repeats(expr: ScheduleExpr, outer: int = 1) -> ScheduleExpr:
+    """Expand Repeat(n, S) -> Tand(S, ..., S) [n copies].
+
+    ``outer`` is the product of the counts of the Repeats enclosing ``expr``.
+    """
     match expr:
         case Modifier(modifier="Repeat", value=count, inner=inner) if inner is not None and count is not None:
+            if outer * count > MAX_REPEAT_EXPANSION:
+                raise SemanticError(
+                    f"REPEAT_TOO_LARGE: Repeat expands to {outer * count:g} copies "
+                    f"(nested counts multiplied); at most {MAX_REPEAT_EXPANSION} are accepted"
+                )
             n = int(count)
             if n <= 0:
                 raise SemanticError(f"Repeat count must be positive, got {n}")
-            expanded_inner = _expand_repeats(inner)
+            expanded_inner = _expand_repeats(inner, outer * n)
             if n == 1:
                 return expanded_inner  # Identity: Repeat(1, S) ≡ S
             return Compound(
@@ -1290,14 +1304,14 @@ def _expand_repeats(expr: ScheduleExpr) -> ScheduleExpr:
         case Compound(combinator=comb, components=components, params=params):
             return Compound(
                 combinator=comb,
-                components=tuple(_expand_repeats(c) for c in components),
+                components=tuple(_expand_repeats(c, outer) for c in components),
                 params=params,
             )
 
         case LimitedHold(hold_duration=dur, inner=inner, time_unit=unit):
             return LimitedHold(
                 hold_duration=dur,
-                inner=_expand_repeats(inner),
+                inner=_expand_repeats(inner, outer),
                 time_unit=unit,
             )
 
@@ -1306,14 +1320,14 @@ def _expand_repeats(expr: ScheduleExpr) -> ScheduleExpr:
                 modifier=expr.modifier,
                 value=expr.value,
                 time_unit=expr.time_unit,
-                inner=_expand_repeats(inner),
+                inner=_expand_repeats(inner, outer),
                 pr_step=expr.pr_step,
                 pr_start=expr.pr_start,
                 pr_increment=expr.pr_increment,
             )
 
         case AnnotatedSchedule(expr=inner, annotations=anns):
-            return AnnotatedSchedule(expr=_expand_repeats(inner), annotations=anns)
+            return AnnotatedSchedule(expr=_expand_repeats(inner, outer), annotations=anns)
 
         case _:
             return expr

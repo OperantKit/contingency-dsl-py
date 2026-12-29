@@ -20,6 +20,7 @@ required.
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 
 from .enums import (
     COMBINATOR_KEYWORDS,
@@ -31,8 +32,53 @@ from .enums import (
     SCHEDULE_TYPE_KEYWORDS,
     SPECIAL_KEYWORDS,
 )
-from .errors import LexError, SourceSpan
+from .errors import LexError, ParseError, SourceSpan
 from .tokens import Token, TokenType
+
+
+#: Largest number a literal may denote. The AST holds numbers as floats, which
+#: represent every integer exactly only up to 2**53; a larger literal would be
+#: silently changed (or become infinite) on the way through the tree.
+MAX_NUMBER = 2**53
+
+
+def is_ascii_digits(text: str) -> bool:
+    """True when *text* is non-empty and every character is 0-9.
+
+    ``str.isdigit`` also accepts other scripts' digits ('١', '²'), which the
+    grammar does not (``<number> ::= [0-9]+ ...``) and ``Decimal`` / ``float``
+    cannot always convert.
+    """
+    return text.isascii() and text.isdigit()
+
+
+def check_number_literal(text: str, line: int, col: int) -> None:
+    """Reject a numeric literal the AST cannot hold exactly.
+
+    A literal is rejected when it has more than one decimal point, or when
+    its value is not finite or exceeds :data:`MAX_NUMBER`. The error points
+    at the literal.
+    """
+    span = SourceSpan(line, col, len(text))
+    if text.count(".") > 1:
+        raise ParseError(
+            f"NUMBER_MALFORMED: '{_abbreviate(text)}' has more than one decimal point",
+            span,
+        )
+    # Compared as a decimal, not a float: float("9007199254740993") rounds
+    # down to 2**53 and would slip through.
+    if Decimal(text) > MAX_NUMBER:
+        raise ParseError(
+            f"NUMBER_TOO_LARGE: '{_abbreviate(text)}' exceeds the largest "
+            f"accepted number {MAX_NUMBER}",
+            span,
+        )
+
+
+def _abbreviate(text: str, limit: int = 24) -> str:
+    if len(text) <= limit:
+        return text
+    return f"{text[:10]}…{text[-6:]} ({len(text)} characters)"
 
 
 _BLOCK_TRIGGER_RE = re.compile(
@@ -214,13 +260,13 @@ def _tokenize(source: str, *, block: bool) -> list[Token]:
                 continue
 
             # Number (starts with digit or decimal point)
-            if ch.isdigit() or (ch == "." and col + 1 < len(line_text) and line_text[col + 1].isdigit()):
+            if is_ascii_digits(ch) or (ch == "." and col + 1 < len(line_text) and is_ascii_digits(line_text[col + 1])):
                 # Paper / phase label position: after a PHASE or EXPERIMENT
                 # keyword token, admit digit-initial identifiers (`1`, `2a`,
                 # `3_pilot`) per `schema/operant/grammar.ebnf` `digit_ident`.
                 if (
                     block
-                    and ch.isdigit()
+                    and is_ascii_digits(ch)
                     and tokens
                     and tokens[-1].type in (TokenType.PHASE, TokenType.EXPERIMENT)
                 ):
@@ -237,9 +283,10 @@ def _tokenize(source: str, *, block: bool) -> list[Token]:
                     continue
                 start_col = col
                 num_str = ""
-                while col < len(line_text) and (line_text[col].isdigit() or line_text[col] == "."):
+                while col < len(line_text) and (is_ascii_digits(line_text[col]) or line_text[col] == "."):
                     num_str += line_text[col]
                     col += 1
+                check_number_literal(num_str, line_num, start_col + 1)
                 tokens.append(Token(TokenType.NUMBER, num_str, line_num, start_col + 1))
                 col = _try_emit_time_unit(line_text, col, line_num, tokens)
                 continue
@@ -265,7 +312,7 @@ def _tokenize(source: str, *, block: bool) -> list[Token]:
                             decimal_extra = ""
                             if col < len(line_text) and line_text[col] == ".":
                                 dc = col + 1
-                                while dc < len(line_text) and line_text[dc].isdigit():
+                                while dc < len(line_text) and is_ascii_digits(line_text[dc]):
                                     dc += 1
                                 if dc > col + 1:  # found digits after "."
                                     decimal_extra = line_text[col:dc]
@@ -372,12 +419,13 @@ def _lex_number_suffix(rest: str, tokens: list[Token], line: int, col: int) -> N
     """Lex a numeric suffix (e.g., '5', '60s', '3000ms') from a word tail."""
     # Split into number part and unit part
     i = 0
-    while i < len(rest) and (rest[i].isdigit() or rest[i] == "."):
+    while i < len(rest) and (is_ascii_digits(rest[i]) or rest[i] == "."):
         i += 1
     num_part = rest[:i]
     unit_part = rest[i:]
 
     if num_part:
+        check_number_literal(num_part, line, col)
         tokens.append(Token(TokenType.NUMBER, num_part, line, col))
         col += len(num_part)
 
@@ -426,13 +474,13 @@ def _classify_word(word: str, line: int, col: int, *, block: bool = False) -> To
     # etc. Reject if the character right after the prefix is not a digit —
     # identifiers like `FI_Training` or `VIrtual` must not be mis-classified.
     if len(word) >= 2 and word[:2] in SCHEDULE_TYPE_KEYWORDS:
-        if len(word) == 2 or word[2].isdigit():
+        if len(word) == 2 or is_ascii_digits(word[2]):
             return Token(TokenType.SCHEDULE_TYPE, word, line, col)
 
     # 3-char DR modifiers: word might be "DRL", "DRL5s", etc. Same safeguard
     # as the schedule-type prefix check above.
     if len(word) >= 3 and word[:3] in DR_KEYWORDS:
-        if len(word) == 3 or word[3].isdigit():
+        if len(word) == 3 or is_ascii_digits(word[3]):
             return Token(TokenType.DR_MOD, word, line, col)
 
     # Exact keyword matches
@@ -440,10 +488,10 @@ def _classify_word(word: str, line: int, col: int, *, block: bool = False) -> To
         return Token(TokenType.EXT if word == "EXT" else TokenType.CRF, word, line, col)
     if word in COMBINATOR_KEYWORDS:
         return Token(TokenType.COMBINATOR, word, line, col)
-    if len(word) >= 2 and word[:2] == "LH" and (len(word) == 2 or word[2].isdigit() or word[2] == "."):
+    if len(word) >= 2 and word[:2] == "LH" and (len(word) == 2 or is_ascii_digits(word[2]) or word[2] == "."):
         return Token(TokenType.LH, word, line, col)
     # LimitedHold alias: "LimitedHold", "LimitedHold10", "LimitedHold10s", etc.
-    if len(word) >= 11 and word[:11] == "LimitedHold" and (len(word) == 11 or word[11].isdigit() or word[11] == "."):
+    if len(word) >= 11 and word[:11] == "LimitedHold" and (len(word) == 11 or is_ascii_digits(word[11]) or word[11] == "."):
         return Token(TokenType.LH, word, line, col)
     if word == "RD":
         return Token(TokenType.RD, word, line, col)
@@ -452,7 +500,7 @@ def _classify_word(word: str, line: int, col: int, *, block: bool = False) -> To
     if word == "PR":
         return Token(TokenType.PR, word, line, col)
     # Compact PR form: `PR2`, `PR5` → PR + number suffix (like DR_MOD).
-    if len(word) >= 3 and word[:2] == "PR" and word[2].isdigit():
+    if len(word) >= 3 and word[:2] == "PR" and is_ascii_digits(word[2]):
         return Token(TokenType.PR, word, line, col)
     if word == "Repeat":
         return Token(TokenType.REPEAT, word, line, col)

@@ -395,13 +395,18 @@ def _fmt_annotation(ann: Annotation) -> str:
 
 def _fmt_ann_value(val) -> str:
     """Format an annotation argument value."""
+    if val is None:
+        return "none"
     if isinstance(val, bool):
         return "true" if val else "false"
     if isinstance(val, str):
         return f'"{val}"'
     if isinstance(val, dict):
-        # time_value: {"value": 60, "time_unit": "min"}
-        return f"{_fmt_num(val['value'])}{val['time_unit']}"
+        if set(val) == {"value", "time_unit"} and isinstance(val["time_unit"], str):
+            # time_value: {"value": 60, "time_unit": "min"}
+            return f"{_fmt_num(val['value'])}{val['time_unit']}"
+        # object literal: {key = value, ...}
+        return "{" + ", ".join(f"{k}={_fmt_ann_value(v)}" for k, v in val.items()) + "}"
     if isinstance(val, list):
         return "[" + ", ".join(_fmt_ann_value(v) for v in val) + "]"
     return _fmt_num(val)
