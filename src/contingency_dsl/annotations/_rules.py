@@ -53,6 +53,7 @@ class Rule:
     params: Mapping[str, Value] = field(default_factory=dict)
     once: bool = False  # at most one in a program
     some: bool = False  # at least one parameter
+    random: str | None = None  # a parameter that needs order="random"
 
 
 TEXT = Value(("string",), required=True)
@@ -72,6 +73,9 @@ APPARATUS: Mapping[str, Rule] = {
     "retracted": Rule(TEXT, {"during": OPTIONAL_TEXT}),
 }
 STIMULUS: Mapping[str, Rule] = {
+    "reinforcer": Rule(params={
+        "clock_resume": Value(("string",), choices=("delivery", "availability", "post_consumption")),
+    }),
     "signal": Rule(TEXT, {"level": OPTIONAL_TEXT, "duration": Value(("time",), above=0)}),
 }
 TEMPORAL: Mapping[str, Rule] = {
@@ -85,6 +89,14 @@ TEMPORAL: Mapping[str, Rule] = {
         "every": Value(("time",), required=True, above=0),
         "p": Value(("number",), required=True, above=0, maximum=1),
     }),
+    "components": Rule(params={
+        "duration": Value(("time",), above=0),
+        "order": Value(("string",), choices=("fixed", "random")),
+        "max_in_a_row": Value(("integer",), minimum=1),
+        "per_session": Value(("integer",), minimum=1),
+        "at_end": Value(("string",), choices=("finish", "cut")),
+        "unobtained": Value(("string",), choices=("keep", "cancel")),
+    }, once=True, some=True, random="max_in_a_row"),
 }
 DESIGN: Mapping[str, Rule] = {
     "session_days": Rule(Value(("integer", "string"), required=True, minimum=1, maximum=7)),
@@ -117,4 +129,6 @@ def _check(ann: Annotation, rule: Rule) -> list[str]:
         elif not value.accepts(given):
             code = value.code or f"{prefix}_INVALID_{name.upper()}"
             diagnostics.append(f"{code}: @{ann.keyword} does not accept {given!r} as its {name}")
+    if rule.random in params and params.get("order") != "random":
+        diagnostics.append(f"{prefix}_{rule.random.upper()}_WITHOUT_RANDOM: {rule.random} requires order=\"random\"")
     return diagnostics

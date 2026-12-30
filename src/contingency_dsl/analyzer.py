@@ -11,7 +11,7 @@ Post-parse transformations:
 from __future__ import annotations
 
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, is_dataclass
 
 from .ast import (
     AdjustingSchedule,
@@ -148,12 +148,16 @@ def analyze(program):
                 _validate_cs_interval_annotation(ann)
 
     _run_validators(program.program_annotations)
+    if any(a.keyword == "components" for a in program.program_annotations):
+        _require_alternation(schedule)
     # Walk schedule for any AnnotatedSchedule wrappers and run validators.
     def _walk_for_annotations(expr):
         if isinstance(expr, AnnotatedSchedule):
             for ann in expr.annotations:
                 if ann.keyword == "trial_mix":
                     _validate_trial_mix_against_schedule(ann, expr.expr)
+                elif ann.keyword == "components":
+                    _require_alternation(expr.expr)
             _run_validators(expr.annotations)
             _walk_for_annotations(expr.expr)
         elif isinstance(expr, Compound):
@@ -347,6 +351,20 @@ def _validate_cs_interval_annotation(ann) -> None:
             f"CS_INTERVAL_OFFSET_NOT_AFTER_ONSET: @cs_interval cs_offset "
             f"({offset_s}s) must be greater than cs_onset ({onset_s}s)"
         )
+
+
+def _require_alternation(schedule) -> None:
+    """@components says how Mult or Mix presents its components, so it needs one of them."""
+
+    def found(node) -> bool:
+        if isinstance(node, Compound) and node.combinator in (Combinator.MULT, Combinator.MIX):
+            return True
+        if isinstance(node, (list, tuple)):
+            return any(map(found, node))
+        return is_dataclass(node) and any(found(getattr(node, f.name)) for f in fields(node))
+
+    if not found(schedule):
+        raise SemanticError("COMPONENTS_WRONG_SCHEDULE: @components applies to Mult and Mix")
 
 
 def _validate_trial_mix_against_schedule(ann, schedule) -> None:
