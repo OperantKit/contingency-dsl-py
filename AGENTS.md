@@ -50,4 +50,4 @@ Use behavior-analytic terms: *reinforcer* (not "reward"), *discriminative stimul
 - Python 3.11+. Create the environment with `python -m venv .venv` and `.venv/bin/python -m pip install -e ".[test]"`; run `.venv/bin/pytest`.
 - Conformance and schema tests read the contingency-dsl repository checked out next to this one; without it they are skipped.
 - `README.md` (English) is canonical; keep `README.ja.md` in sync in the same commit.
-- Every `python` code block in the READMEs is executed by `tests/test_readme_examples.py`.
+- Every `python` code block in the READMEs and in the `docs/` pages listed in `tests/test_readme_examples.py` is executed by that test. Details go in `docs/`, not in the README.
