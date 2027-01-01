@@ -17,7 +17,10 @@ parse() output. Covers:
 
 from __future__ import annotations
 
+import pytest
+
 from contingency_dsl import parse
+from contingency_dsl.errors import ParseError
 from contingency_dsl.respondent import (
     CSOnly,
     Compound,
@@ -164,6 +167,26 @@ def test_compound_explicit_mode():
     )
 
 
+def test_compound_positional_list():
+    prog = parse("Compound([tone, light])")
+    assert prog == parse("Compound(cs_list=[tone, light])")
+
+
+def test_compound_positional_list_explicit_mode():
+    prog = parse("Compound([tone, light], mode=Simultaneous)")
+    assert prog == parse("Compound(cs_list=[tone, light], mode=Simultaneous)")
+
+
+def test_compound_without_brackets_is_refused():
+    with pytest.raises(ParseError):
+        parse("Compound(tone, light)")
+
+
+def test_compound_positional_list_of_one_is_refused():
+    with pytest.raises(ParseError, match="at least 2"):
+        parse("Compound([tone])")
+
+
 # --- R12: Serial ------------------------------------------------------------
 
 
@@ -173,6 +196,16 @@ def test_serial():
         cs_list=("light", "tone"),
         isi=Duration(value=3.0, unit="s"),
     )
+
+
+def test_serial_positional_list():
+    prog = parse("Serial([light, tone], isi=3-s)")
+    assert prog == parse("Serial(cs_list=[light, tone], isi=3-s)")
+
+
+def test_serial_without_brackets_is_refused():
+    with pytest.raises(ParseError):
+        parse("Serial(light, tone, isi=3-s)")
 
 
 # --- R14: Differential ------------------------------------------------------

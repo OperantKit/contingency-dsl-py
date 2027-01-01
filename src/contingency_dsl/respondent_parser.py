@@ -208,7 +208,9 @@ def _parse_kwarg_key(parser: _Parser, allowed: frozenset[str], context: str) -> 
 
 
 def _parse_cs_list(parser: _Parser, context: str) -> tuple[str, ...]:
-    """Parse a bracketed CS list: [ stim (, stim)+ ]"""
+    """Parse a bracketed CS list: [ stim (, stim)+ ], optionally named cs_list="""
+    if not parser._at(TokenType.LBRACKET):
+        _parse_kwarg_key(parser, frozenset({"cs_list"}), context)
     parser._expect(TokenType.LBRACKET, f"{context} cs_list opening bracket")
     items: list[str] = [_stim_ref(parser, f"{context} cs_list element")]
     while parser._at(TokenType.COMMA):
@@ -356,8 +358,6 @@ def _parse_explicitly_unpaired(parser: _Parser) -> ExplicitlyUnpaired:
 def _parse_compound(parser: _Parser) -> Compound:
     _consume_name(parser, "Compound")
     parser._expect(TokenType.LPAREN, "Compound opening paren")
-    # cs_list= keyword required (grammar uses [ ... ])
-    _parse_kwarg_key(parser, frozenset({"cs_list"}), "Compound")
     items = _parse_cs_list(parser, "Compound")
     mode = "Simultaneous"
     if parser._at(TokenType.COMMA):
@@ -378,7 +378,6 @@ def _parse_compound(parser: _Parser) -> Compound:
 def _parse_serial(parser: _Parser) -> Serial:
     _consume_name(parser, "Serial")
     parser._expect(TokenType.LPAREN, "Serial opening paren")
-    _parse_kwarg_key(parser, frozenset({"cs_list"}), "Serial")
     items = _parse_cs_list(parser, "Serial")
     parser._expect(TokenType.COMMA, "Serial comma")
     _parse_kwarg_key(parser, frozenset({"isi"}), "Serial")
