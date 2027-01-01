@@ -7,7 +7,7 @@
 [contingency-dsl](https://github.com/OperantKit/contingency-dsl) の式を構文木に写し、その構文木を検査し、式へ書き戻す。構文木は辞書として表され、OperantKit のパッケージはこの辞書を介して手続きを受け渡す。標準ライブラリのほかに依存を持たない。
 
 ```text
-parse          : 文字列 → 構文木 | ParseError
+parse          : 文字列 → 構文木 | ParseError, SemanticError
 analyze        : 構文木 → 警告の列 | SemanticError
 format_program : 構文木 → 文字列
 ```
@@ -19,7 +19,7 @@ format_program : 構文木 → 文字列
 | **全域性** | どの文字列も、構文木か、このパッケージの定めるエラーのどちらかになる。巨大な数と深い入れ子も例外としない。 |
 | **位置の特定** | 構文エラーは行と列を示す。 |
 | **往復可能性** | 書き戻した式を読むと、もとの構文木に戻る。 |
-| **検査の分離** | `parse` は構文だけを見る。値と名前の誤りは `analyze` が拒み、手続きとして欠けている条件は警告として返す。 |
+| **検査の分離** | 読めない書き方は `ParseError`、値・引数・名前の誤りは `SemanticError` とする。`parse` は、読みながら見つけた引数の誤りを報告する。`analyze` は残りの値と名前を検査し、手続きとして欠けている条件を警告として返す。 |
 | **不活性** | `import` の出どころを取得せず、実行もしない。 |
 | **適合性** | 構文木とエラーを、contingency-dsl の[適合テスト](https://github.com/OperantKit/contingency-dsl/tree/main/conformance)と照合する。 |
 

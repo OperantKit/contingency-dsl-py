@@ -7,7 +7,7 @@
 It maps a [contingency-dsl](https://github.com/OperantKit/contingency-dsl) expression to a syntax tree, checks the tree, and writes it back as an expression. The tree has a dictionary form, through which the packages of OperantKit exchange procedures. It depends on nothing outside the standard library.
 
 ```text
-parse          : text → tree | ParseError
+parse          : text → tree | ParseError, SemanticError
 analyze        : tree → warnings | SemanticError
 format_program : tree → text
 ```
@@ -19,7 +19,7 @@ format_program : tree → text
 | **Totality** | Any text yields either a syntax tree or an error defined by this package. Huge numbers and deep nesting are no exception. |
 | **Location** | A syntax error states its line and column. |
 | **Round trip** | An expression written back and read again gives the original tree. |
-| **Separate checks** | `parse` looks at syntax alone. `analyze` refuses wrong values and names, and returns conditions missing from the procedure as warnings. |
+| **Separate checks** | A notation that cannot be read is a `ParseError`; a wrong value, argument, or name is a `SemanticError`. `parse` reports the wrong arguments it meets while reading. `analyze` checks the remaining values and the names, and returns conditions missing from the procedure as warnings. |
 | **Inertness** | The source of an `import` is neither fetched nor executed. |
 | **Conformance** | Trees and errors are checked against the [conformance suite](https://github.com/OperantKit/contingency-dsl/tree/main/conformance) of contingency-dsl. |
 

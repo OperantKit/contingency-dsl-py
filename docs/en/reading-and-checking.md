@@ -47,7 +47,7 @@ print(to_dict(parse(text)) == d)  # True
 
 ## Checking values and names
 
-`parse` checks syntax only. `FR 0`, `VI 0-s`, and a name that is never defined pass it; `analyze` checks values and names and raises `SemanticError`:
+`parse` checks the syntax and the arguments it reads: `Lag -1` or a `COD` written twice in one `Conc` raises `SemanticError`. `FR 0`, `VI 0-s`, and a name that is never defined pass it; `analyze` checks values and names and raises `SemanticError`:
 
 ```python
 from contingency_dsl import SemanticError, analyze, parse

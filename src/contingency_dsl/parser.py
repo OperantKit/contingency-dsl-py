@@ -76,14 +76,14 @@ def _desugar_shaping(
 ) -> list[Phase]:
     """Validate shaping metadata and expand into concrete Phases."""
     if "target" not in meta:
-        raise ParseError(
+        raise SemanticError(
             f"MISSING_SHAPING_TARGET: shaping '{label}' has no 'target'",
             SourceSpan(1, 1),
         )
     target = meta["target"]
     method = meta.get("method", "artful")
     if method not in _SHAPING_METHODS:
-        raise ParseError(
+        raise SemanticError(
             f"UNKNOWN_SHAPING_METHOD: '{method}' (expected artful | percentile | staged)",
             SourceSpan(1, 1),
         )
@@ -102,7 +102,7 @@ def _desugar_shaping(
 
     if method == "artful":
         if any(k in meta for k in ("dimension", "percentile_rank", "percentile_window", "percentile_dir", "stages")):
-            raise ParseError(
+            raise SemanticError(
                 "SHAPING_META_METHOD_MISMATCH: method=artful forbids dimension / percentile_* / stages",
                 SourceSpan(1, 1),
             )
@@ -121,12 +121,12 @@ def _desugar_shaping(
 
     if method == "percentile":
         if dimension is None or percentile_rank is None:
-            raise ParseError(
+            raise SemanticError(
                 "INCOMPLETE_PERCENTILE_SHAPING: method=percentile requires 'dimension' and 'percentile_rank'",
                 SourceSpan(1, 1),
             )
         if not (0 <= int(percentile_rank) <= 100):  # type: ignore[arg-type]
-            raise ParseError(
+            raise SemanticError(
                 f"PCTL_INVALID_RANK: percentile_rank={percentile_rank} must be in [0, 100]",
                 SourceSpan(1, 1),
             )
@@ -150,18 +150,18 @@ def _desugar_shaping(
 
     # method == "staged"
     if stages is None:
-        raise ParseError(
+        raise SemanticError(
             "INCOMPLETE_STAGED_SHAPING: method=staged requires a 'stages' list",
             SourceSpan(1, 1),
         )
     stage_list = list(stages)  # type: ignore[arg-type]
     if len(stage_list) < 2:
-        raise ParseError(
+        raise SemanticError(
             f"SHAPING_INSUFFICIENT_STAGES: stages must contain at least 2 entries (got {len(stage_list)})",
             SourceSpan(1, 1),
         )
     if any(k in meta for k in ("dimension", "percentile_rank", "percentile_window", "percentile_dir")):
-        raise ParseError(
+        raise SemanticError(
             "SHAPING_META_METHOD_MISMATCH: method=staged forbids dimension / percentile_*",
             SourceSpan(1, 1),
         )
@@ -203,11 +203,11 @@ def _validate_aversive_params(
     aversive schedule after its param list has been parsed."""
     if kind == "Sidman":
         if "SSI" not in params:
-            raise ParseError(
+            raise SemanticError(
                 "AVERSIVE_MISSING_REQUIRED: Sidman requires 'SSI'", span
             )
         if "RSI" not in params:
-            raise ParseError(
+            raise SemanticError(
                 "AVERSIVE_MISSING_REQUIRED: Sidman requires 'RSI'", span
             )
         # Reject stray params that do not belong on Sidman.
@@ -220,7 +220,7 @@ def _validate_aversive_params(
         return
     if kind == "Escape":
         if "SafeDuration" not in params:
-            raise ParseError(
+            raise SemanticError(
                 "AVERSIVE_MISSING_REQUIRED: Escape requires 'SafeDuration'",
                 span,
             )
@@ -234,7 +234,7 @@ def _validate_aversive_params(
     if kind == "DiscrimAv":
         for required in ("CSUSInterval", "ITI", "mode"):
             if required not in params:
-                raise ParseError(
+                raise SemanticError(
                     f"AVERSIVE_MISSING_REQUIRED: DiscrimAv requires '{required}'",
                     span,
                 )
@@ -244,7 +244,7 @@ def _validate_aversive_params(
         csus_s = _seconds_param(csus)
         iti_s = _seconds_param(iti)
         if csus_s is not None and iti_s is not None and iti_s <= csus_s:
-            raise ParseError(
+            raise SemanticError(
                 f"DA_ITI_TOO_SHORT: ITI ({iti_s}s) must be strictly greater "
                 f"than CSUSInterval ({csus_s}s)",
                 span,
@@ -252,20 +252,20 @@ def _validate_aversive_params(
         mode = params["mode"]
         if mode == "fixed":
             if "ShockDuration" not in params:
-                raise ParseError(
+                raise SemanticError(
                     "AVERSIVE_FIXED_MISSING_SHOCK_DURATION: DiscrimAv with "
                     "mode=fixed requires 'ShockDuration'",
                     span,
                 )
             if "MaxShock" in params:
-                raise ParseError(
+                raise SemanticError(
                     "AVERSIVE_FIXED_WITH_MAX_SHOCK: DiscrimAv with "
                     "mode=fixed forbids 'MaxShock'",
                     span,
                 )
         elif mode in ("escape", "response_terminated"):
             if "ShockDuration" in params:
-                raise ParseError(
+                raise SemanticError(
                     f"AVERSIVE_{mode.upper()}_WITH_SHOCK_DURATION: DiscrimAv "
                     f"with mode={mode} forbids 'ShockDuration'",
                     span,
@@ -292,7 +292,7 @@ def _validate_trial_based(*, trial_type: str, params: dict) -> None:
             return
         for required in ("comparisons", "consequence", "ITI"):
             if required not in params:
-                raise ParseError(
+                raise SemanticError(
                     f"MTS_MISSING_REQUIRED: MTS(...) requires '{required}'",
                     SourceSpan(1, 1),
                 )
@@ -302,7 +302,7 @@ def _validate_trial_based(*, trial_type: str, params: dict) -> None:
     if trial_type == "GoNoGo":
         for required in ("responseWindow", "consequence", "ITI"):
             if required not in params:
-                raise ParseError(
+                raise SemanticError(
                     f"GONOGO_MISSING_REQUIRED: GoNoGo(...) requires '{required}'",
                     SourceSpan(1, 1),
                 )
@@ -438,14 +438,14 @@ def _resolve_phase_refs(phases: list[Phase]) -> list[Phase]:
     by_label: dict[str, Phase] = {}
     for phase in phases:
         if phase.label in by_label:
-            raise ParseError(
+            raise SemanticError(
                 f"duplicate phase label '{phase.label}'",
                 SourceSpan(1, 1),  # no span tracked at this layer yet
             )
         if isinstance(phase.schedule, PhaseRef):
             target = by_label.get(phase.schedule.ref)
             if target is None:
-                raise ParseError(
+                raise SemanticError(
                     f"phase '{phase.label}' references undefined or not-yet-declared "
                     f"phase '{phase.schedule.ref}'",
                     SourceSpan(1, 1),
@@ -523,6 +523,10 @@ def parse(
         annotations) with a `phase` block.
 
     Raises:
+        SemanticError: When a value is out of range, an argument is repeated
+            or missing, or a time unit is missing or not allowed. Some
+            values (``FR 0``) and the names bound by ``let`` are left to
+            ``analyze``.
         ParseError: Including when more than ``MAX_NESTING_DEPTH`` brackets
             are open at once (the error points at the offending bracket), or
             when the call site is too deep for the remaining stack.
@@ -644,6 +648,29 @@ class _Parser:
 
     def _at(self, *types: TokenType) -> bool:
         return self._peek().type in types
+
+    def _refuse_negative(self, code: str, what: str) -> None:
+        """Refuse ``-5`` where a value is read. The notation is well formed;
+        the value is out of range."""
+        tok = self._peek()
+        if (
+            tok.type == TokenType.MINUS
+            and self._tokens[self._pos + 1].type == TokenType.NUMBER
+        ):
+            raise SemanticError(
+                f"{code}: {what} must not be negative "
+                f"(got -{self._tokens[self._pos + 1].value})",
+                SourceSpan(tok.line, tok.col),
+            )
+
+    def _refuse_time_unit(self, code: str, what: str) -> None:
+        """Refuse a time unit after a value that has no dimension."""
+        tok = self._peek()
+        if tok.type == TokenType.TIME_UNIT:
+            raise SemanticError(
+                f"{code}: {what} takes no time unit (got '{tok.value}')",
+                SourceSpan(tok.line, tok.col, len(tok.value)),
+            )
 
     def _skip_newlines(self) -> None:
         """Consume any run of NEWLINE tokens. No-op in flat mode."""
@@ -859,6 +886,13 @@ class _Parser:
         # Expect EOF
         if not self._at(TokenType.EOF):
             tok = self._peek()
+            if (
+                isinstance(schedule, Modifier)
+                and schedule.modifier in ("Pctl", "Lag", "DRL", "DRH", "DRO")
+                and tok.type == TokenType.IDENTIFIER
+                and tok.value in ("MTS", "GoNoGo")
+            ):
+                raise self._incompatible_modifier(tok)
             raise ParseError(
                 f"unexpected token after schedule: {tok.type.name} '{tok.value}'",
                 SourceSpan(tok.line, tok.col),
@@ -1048,7 +1082,7 @@ class _Parser:
             if tok.type == TokenType.SESSIONS:
                 sessions_tok = self._advance()
                 if session_count is not None or min_sessions is not None:
-                    raise ParseError(
+                    raise SemanticError(
                         f"phase '{label_tok.value}' has a duplicate 'sessions' clause",
                         SourceSpan(sessions_tok.line, sessions_tok.col, len(sessions_tok.value)),
                     )
@@ -1058,7 +1092,7 @@ class _Parser:
                     num = self._expect(TokenType.NUMBER, "session count")
                     session_count = int(float(num.value))
                     if session_count <= 0:
-                        raise ParseError(
+                        raise SemanticError(
                             f"'sessions = {session_count}' must be positive",
                             SourceSpan(num.line, num.col, len(num.value)),
                         )
@@ -1067,7 +1101,7 @@ class _Parser:
                     num = self._expect(TokenType.NUMBER, "session minimum")
                     min_sessions = int(float(num.value))
                     if min_sessions <= 0:
-                        raise ParseError(
+                        raise SemanticError(
                             f"'sessions >= {min_sessions}' must be positive",
                             SourceSpan(num.line, num.col, len(num.value)),
                         )
@@ -1080,7 +1114,7 @@ class _Parser:
 
             if tok.type == TokenType.STABLE:
                 if stability is not None:
-                    raise ParseError(
+                    raise SemanticError(
                         f"phase '{label_tok.value}' has a duplicate 'stable(...)' clause",
                         SourceSpan(tok.line, tok.col, len(tok.value)),
                     )
@@ -1178,7 +1212,7 @@ class _Parser:
                         values.append(float(num.value))
                 self._expect(TokenType.RBRACKET, "']' closing steps values")
                 if not values:
-                    raise ParseError(
+                    raise SemanticError(
                         f"PROGRESSIVE_EMPTY_STEPS: steps variable '{var_tok.value}' has no values",
                         SourceSpan(var_tok.line, var_tok.col, len(var_tok.value)),
                     )
@@ -1193,7 +1227,7 @@ class _Parser:
                     self._advance()
                     no_trailing = True
                 if ref_tok.value == label_tok.value:
-                    raise ParseError(
+                    raise SemanticError(
                         f"PROGRESSIVE_SELF_INTERLEAVE: '{label_tok.value}' references itself",
                         SourceSpan(ref_tok.line, ref_tok.col, len(ref_tok.value)),
                     )
@@ -1203,7 +1237,7 @@ class _Parser:
             if tok.type == TokenType.SESSIONS:
                 sessions_tok = self._advance()
                 if session_count is not None or min_sessions is not None:
-                    raise ParseError(
+                    raise SemanticError(
                         f"progressive '{label_tok.value}' has a duplicate 'sessions' clause",
                         SourceSpan(sessions_tok.line, sessions_tok.col, len(sessions_tok.value)),
                     )
@@ -1222,12 +1256,12 @@ class _Parser:
                         num = self._expect(TokenType.NUMBER, "session count")
                         session_count = int(float(num.value))
                         if session_count <= 0:
-                            raise ParseError(
+                            raise SemanticError(
                                 f"'sessions = {session_count}' must be positive",
                                 SourceSpan(num.line, num.col, len(num.value)),
                             )
                         if advance_seen and advance_kind == "criterion":
-                            raise ParseError(
+                            raise SemanticError(
                                 "ADVANCE_FIXED_SESSIONS_CONFLICT: 'sessions = N' "
                                 "is incompatible with a prior 'advance when criterion(...)'; "
                                 "use 'sessions >= N'",
@@ -1238,7 +1272,7 @@ class _Parser:
                     num = self._expect(TokenType.NUMBER, "session minimum")
                     min_sessions = int(float(num.value))
                     if min_sessions <= 0:
-                        raise ParseError(
+                        raise SemanticError(
                             f"'sessions >= {min_sessions}' must be positive",
                             SourceSpan(num.line, num.col, len(num.value)),
                         )
@@ -1251,7 +1285,7 @@ class _Parser:
 
             if tok.type == TokenType.STABLE:
                 if stability is not None:
-                    raise ParseError(
+                    raise SemanticError(
                         f"progressive '{label_tok.value}' has a duplicate 'stable(...)' clause",
                         SourceSpan(tok.line, tok.col, len(tok.value)),
                     )
@@ -1268,7 +1302,7 @@ class _Parser:
                 self._advance()
                 self._expect(TokenType.WHEN, "'when' after 'advance'")
                 if advance_seen:
-                    raise ParseError(
+                    raise SemanticError(
                         "DUPLICATE_PROGRESSIVE_ADVANCE: at most one 'advance when' per progressive block",
                         SourceSpan(tok.line, tok.col, len(tok.value)),
                     )
@@ -1278,7 +1312,7 @@ class _Parser:
                     advance_kind == "criterion"
                     and session_count is not None
                 ):
-                    raise ParseError(
+                    raise SemanticError(
                         "ADVANCE_FIXED_SESSIONS_CONFLICT: 'advance when criterion(...)' "
                         "is incompatible with 'sessions = N'; use 'sessions >= N'",
                         SourceSpan(tok.line, tok.col, len(tok.value)),
@@ -1303,14 +1337,14 @@ class _Parser:
             template_tokens = template_tokens[:-1]
 
         if not steps:
-            raise ParseError(
+            raise SemanticError(
                 f"PROGRESSIVE_EMPTY_STEPS: progressive '{label_tok.value}' has no steps variables",
                 SourceSpan(label_tok.line, label_tok.col, len(label_tok.value)),
             )
 
         step_lengths = {len(v) for v in steps.values()}
         if len(step_lengths) > 1:
-            raise ParseError(
+            raise SemanticError(
                 f"PROGRESSIVE_STEPS_LENGTH_MISMATCH: steps variables in '{label_tok.value}' have differing lengths",
                 SourceSpan(label_tok.line, label_tok.col, len(label_tok.value)),
             )
@@ -1356,7 +1390,7 @@ class _Parser:
         for ref, no_trailing in interleaves:
             target = by_label.get(ref)
             if target is None:
-                raise ParseError(
+                raise SemanticError(
                     f"UNDEFINED_PHASE_REF: interleave target '{ref}' is not a previously declared phase",
                     SourceSpan(label_tok.line, label_tok.col, len(label_tok.value)),
                 )
@@ -1375,7 +1409,7 @@ class _Parser:
                     continue
                 clone_label = f"{target.label}_after_{phase.label}"
                 if any(p.label == clone_label for p in expanded):
-                    raise ParseError(
+                    raise SemanticError(
                         f"DUPLICATE_PHASE_NAME: interleave clone '{clone_label}' collides",
                         SourceSpan(label_tok.line, label_tok.col, len(label_tok.value)),
                     )
@@ -1473,7 +1507,7 @@ class _Parser:
                 self._advance()
         self._expect(TokenType.RPAREN, "closing ')' on 'criterion(...)'")
         if metric_seen is not None and metric_seen not in _KNOWN_ADVANCE_METRICS:
-            raise ParseError(
+            raise SemanticError(
                 f"UNDEFINED_CRITERION_METRIC: '{metric_seen}' is not in the standard "
                 f"metric registry (known: {sorted(_KNOWN_ADVANCE_METRICS)})",
                 SourceSpan(1, 1),
@@ -1491,7 +1525,7 @@ class _Parser:
         for tok in template_tokens:
             if tok.type == TokenType.PLACEHOLDER:
                 if tok.value not in values:
-                    raise ParseError(
+                    raise SemanticError(
                         f"PROGRESSIVE_UNDEFINED_VARIABLE: placeholder '{{{tok.value}}}' "
                         f"has no matching steps declaration in '{context_label}'",
                         SourceSpan(tok.line, tok.col),
@@ -1581,7 +1615,7 @@ class _Parser:
             if tok.type == TokenType.IDENTIFIER and tok.value in shaping_meta_keywords:
                 key_tok = self._advance()
                 if key_tok.value in meta:
-                    raise ParseError(
+                    raise SemanticError(
                         f"DUPLICATE_SHAPING_META: '{key_tok.value}' set more than once",
                         SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
                     )
@@ -1592,7 +1626,7 @@ class _Parser:
             if tok.type == TokenType.SESSIONS:
                 sessions_tok = self._advance()
                 if session_count is not None or min_sessions is not None:
-                    raise ParseError(
+                    raise SemanticError(
                         f"shaping '{label_tok.value}' has a duplicate 'sessions' clause",
                         SourceSpan(sessions_tok.line, sessions_tok.col, len(sessions_tok.value)),
                     )
@@ -1602,7 +1636,7 @@ class _Parser:
                     num = self._expect(TokenType.NUMBER, "session count")
                     session_count = int(float(num.value))
                     if session_count <= 0:
-                        raise ParseError(
+                        raise SemanticError(
                             f"'sessions = {session_count}' must be positive",
                             SourceSpan(num.line, num.col, len(num.value)),
                         )
@@ -1611,7 +1645,7 @@ class _Parser:
                     num = self._expect(TokenType.NUMBER, "session minimum")
                     min_sessions = int(float(num.value))
                     if min_sessions <= 0:
-                        raise ParseError(
+                        raise SemanticError(
                             f"'sessions >= {min_sessions}' must be positive",
                             SourceSpan(num.line, num.col, len(num.value)),
                         )
@@ -1624,7 +1658,7 @@ class _Parser:
 
             if tok.type == TokenType.STABLE:
                 if stability is not None:
-                    raise ParseError(
+                    raise SemanticError(
                         f"shaping '{label_tok.value}' has a duplicate 'stable(...)' clause",
                         SourceSpan(tok.line, tok.col, len(tok.value)),
                     )
@@ -1741,6 +1775,12 @@ class _Parser:
         else:
             name = "LH"
         self._expect(TokenType.EQUALS)
+        self._refuse_negative(
+            {"RD": "RD_NEGATIVE_VALUE", "LH": "LH_NONPOSITIVE_VALUE"}.get(
+                name, "PARAM_DECL_NONPOSITIVE"
+            ),
+            name,
+        )
         val, unit = self._parse_value()
         return ParamDecl(name=name, value=val, time_unit=unit)
 
@@ -1757,6 +1797,14 @@ class _Parser:
         value = self._parse_schedule()
         return Binding(name=name_tok.value, value=value)
 
+    @staticmethod
+    def _incompatible_modifier(tok: Token) -> SemanticError:
+        return SemanticError(
+            f"TRIAL_BASED_MODIFIER_INCOMPATIBLE: a modifier of free-operant "
+            f"schedules cannot be combined with MTS or GoNoGo (at '{tok.value}')",
+            SourceSpan(tok.line, tok.col, len(tok.value)),
+        )
+
     def _parse_schedule(self) -> ScheduleExpr:
         """schedule ::= base_schedule ("LH" ws? value)? ("TO" "(" ... ")")? annotation*"""
         base = self._parse_base_schedule()
@@ -1768,7 +1816,7 @@ class _Parser:
                 return self._maybe_wrap_annotations(base)
             lh_tok = self._advance()  # consume LH
             if isinstance(base, Compound):
-                raise ParseError(
+                raise SemanticError(
                     f"LH_ON_COMPOUND: LH applies to leaf schedules only, "
                     f"not to {base.combinator.value} — apply per-component "
                     "instead",
@@ -1785,13 +1833,13 @@ class _Parser:
             and self._tokens[self._pos + 1].type == TokenType.LPAREN
         ):
             if isinstance(base, Compound):
-                raise ParseError(
+                raise SemanticError(
                     "TIMEOUT_ON_COMPOUND: TO(...) applies to leaf schedules only, "
                     "not to Compound / Chain expressions",
                     SourceSpan(self._peek().line, self._peek().col),
                 )
             if isinstance(base, AversiveSchedule):
-                raise ParseError(
+                raise SemanticError(
                     f"TO_ON_AVERSIVE: TO(...) is not applicable to "
                     f"{base.kind} (aversive schedules manage their own shock "
                     "schedule; constraint §81)",
@@ -1807,13 +1855,32 @@ class _Parser:
             and self._tokens[self._pos + 1].type == TokenType.LPAREN
         ):
             if isinstance(base, Compound):
-                raise ParseError(
+                raise SemanticError(
                     "RC_ON_COMPOUND: ResponseCost applies to leaf schedules only, "
                     "not to Compound expressions — apply per-component instead "
                     "(constraint §94)",
                     SourceSpan(self._peek().line, self._peek().col),
                 )
             base = self._parse_response_cost_postfix(base)
+
+        # On the same line only: after `let a = MTS(...)`, the next line is
+        # another expression.
+        same_line = self._peek().line == self._tokens[self._pos - 1].line
+        if isinstance(base, TrialBased) and same_line and (
+            self._at(TokenType.DR_MOD, TokenType.PR, TokenType.REPEAT)
+            or (
+                self._at(TokenType.IDENTIFIER)
+                and (
+                    self._peek().value
+                    in ("Pctl", "Lag", "Adj", "Adjusting", "Interlock", "Interlocking")
+                    or (
+                        self._peek().value.startswith("Lag")
+                        and is_ascii_digits(self._peek().value[3:])
+                    )
+                )
+            )
+        ):
+            raise self._incompatible_modifier(self._peek())
 
         return self._maybe_wrap_annotations(base)
 
@@ -1827,17 +1894,18 @@ class _Parser:
         while not self._at(TokenType.RPAREN):
             key_tok = self._expect(TokenType.IDENTIFIER, "ResponseCost kwarg name")
             if key_tok.value in seen:
-                raise ParseError(
+                raise SemanticError(
                     f"RESPONSE_COST_DUPLICATE_KWARG: '{key_tok.value}' set twice",
                     SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
                 )
             seen.add(key_tok.value)
             self._expect(TokenType.EQUALS, f"'=' after '{key_tok.value}'")
             if key_tok.value == "amount":
+                self._refuse_negative("RC_AMOUNT_NONPOSITIVE", "amount")
                 num_tok = self._expect(TokenType.NUMBER, "amount value")
                 amount = float(num_tok.value)
                 if amount <= 0:
-                    raise ParseError(
+                    raise SemanticError(
                         f"RESPONSE_COST_NONPOSITIVE_AMOUNT: amount must be positive "
                         f"(got {amount})",
                         SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
@@ -1854,7 +1922,7 @@ class _Parser:
                 self._advance()
         self._expect(TokenType.RPAREN, "closing ')' on ResponseCost")
         if amount is None:
-            raise ParseError(
+            raise SemanticError(
                 "RESPONSE_COST_MISSING_AMOUNT: ResponseCost(...) requires 'amount='",
                 SourceSpan(1, 1),
             )
@@ -1873,7 +1941,7 @@ class _Parser:
         while not self._at(TokenType.RPAREN):
             key_tok = self._expect(TokenType.IDENTIFIER, "TO keyword arg name")
             if key_tok.value in seen:
-                raise ParseError(
+                raise SemanticError(
                     f"TIMEOUT_DUPLICATE_KWARG: '{key_tok.value}' set more than once",
                     SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
                 )
@@ -1882,12 +1950,12 @@ class _Parser:
             if key_tok.value == "duration":
                 val, unit = self._parse_value()
                 if val <= 0:
-                    raise ParseError(
+                    raise SemanticError(
                         f"TIMEOUT_NONPOSITIVE_DURATION: TO duration must be positive (got {val})",
                         SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
                     )
                 if unit is None:
-                    raise ParseError(
+                    raise SemanticError(
                         "TIMEOUT_MISSING_TIME_UNIT: TO duration requires a time unit",
                         SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
                     )
@@ -1910,12 +1978,12 @@ class _Parser:
                 self._advance()
         self._expect(TokenType.RPAREN, "closing ')' on TO")
         if duration is None:
-            raise ParseError(
+            raise SemanticError(
                 "TIMEOUT_MISSING_DURATION: TO(...) requires 'duration='",
                 SourceSpan(1, 1),
             )
         if reset_on_response is None:
-            raise ParseError(
+            raise SemanticError(
                 "TIMEOUT_MISSING_RESET_RULE: TO(...) requires 'reset_on_response=true|false'",
                 SourceSpan(1, 1),
             )
@@ -2200,7 +2268,7 @@ class _Parser:
         self._expect(TokenType.LPAREN, "'(' after 'Adj'")
         target_tok = self._expect(TokenType.IDENTIFIER, "Adj target")
         if target_tok.value not in ("delay", "ratio", "amount", "interval"):
-            raise ParseError(
+            raise SemanticError(
                 f"ADJUSTING_UNKNOWN_TARGET: '{target_tok.value}' (expected "
                 "delay | ratio | amount | interval)",
                 SourceSpan(target_tok.line, target_tok.col, len(target_tok.value)),
@@ -2218,21 +2286,28 @@ class _Parser:
                 )
             self._advance()
             if key_tok.value in seen:
-                raise ParseError(
+                raise SemanticError(
                     f"ADJUSTING_DUPLICATE_KWARG: '{key_tok.value}' set twice",
                     SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
                 )
             seen.add(key_tok.value)
             self._expect(TokenType.EQUALS, f"'=' after '{key_tok.value}'")
+            self._refuse_negative(
+                {
+                    "start": "ADJ_NONPOSITIVE_START",
+                    "step": "ADJ_NONPOSITIVE_STEP",
+                }.get(key_tok.value, "ADJ_NEGATIVE_VALUE"),
+                f"'{key_tok.value}'",
+            )
             val, unit = self._parse_value()
             if temporal and unit is None:
-                raise ParseError(
+                raise SemanticError(
                     f"ADJUSTING_MISSING_TIME_UNIT: '{key_tok.value}' must carry a "
                     f"time unit when target='{target_tok.value}'",
                     SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
                 )
             if not temporal and unit is not None:
-                raise ParseError(
+                raise SemanticError(
                     f"ADJUSTING_UNEXPECTED_TIME_UNIT: '{key_tok.value}' must be "
                     f"dimensionless when target='{target_tok.value}'",
                     SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
@@ -2253,12 +2328,12 @@ class _Parser:
                 )
         self._expect(TokenType.RPAREN, "closing ')' on Adj")
         if params["adj_start"] is None:
-            raise ParseError(
+            raise SemanticError(
                 "ADJUSTING_MISSING_START: Adj(...) requires 'start='",
                 SourceSpan(target_tok.line, target_tok.col),
             )
         if params["adj_step"] is None:
-            raise ParseError(
+            raise SemanticError(
                 "ADJUSTING_MISSING_STEP: Adj(...) requires 'step='",
                 SourceSpan(target_tok.line, target_tok.col),
             )
@@ -2267,41 +2342,41 @@ class _Parser:
         step_v = params["adj_step"]["value"]
         if target_tok.value == "ratio":
             if start_v != int(start_v):
-                raise ParseError(
+                raise SemanticError(
                     f"ADJ_RATIO_NOT_INTEGER: ratio start must be integer "
                     f"(got {start_v})",
                     SourceSpan(target_tok.line, target_tok.col),
                 )
             if step_v != int(step_v):
-                raise ParseError(
+                raise SemanticError(
                     f"ADJ_RATIO_NOT_INTEGER: ratio step must be integer "
                     f"(got {step_v})",
                     SourceSpan(target_tok.line, target_tok.col),
                 )
         if start_v <= 0:
-            raise ParseError(
+            raise SemanticError(
                 f"ADJ_NONPOSITIVE_START: start must be positive (got {start_v})",
                 SourceSpan(target_tok.line, target_tok.col),
             )
         if step_v <= 0:
-            raise ParseError(
+            raise SemanticError(
                 f"ADJ_NONPOSITIVE_STEP: step must be positive (got {step_v})",
                 SourceSpan(target_tok.line, target_tok.col),
             )
         mn = params["adj_min"]["value"] if params["adj_min"] is not None else None
         mx = params["adj_max"]["value"] if params["adj_max"] is not None else None
         if mn is not None and mx is not None and mn >= mx:
-            raise ParseError(
+            raise SemanticError(
                 f"ADJ_INVALID_BOUNDS: min ({mn}) must be less than max ({mx})",
                 SourceSpan(target_tok.line, target_tok.col),
             )
         if mn is not None and start_v < mn:
-            raise ParseError(
+            raise SemanticError(
                 f"ADJ_START_OUT_OF_BOUNDS: start ({start_v}) below min ({mn})",
                 SourceSpan(target_tok.line, target_tok.col),
             )
         if mx is not None and start_v > mx:
-            raise ParseError(
+            raise SemanticError(
                 f"ADJ_START_OUT_OF_BOUNDS: start ({start_v}) above max ({mx})",
                 SourceSpan(target_tok.line, target_tok.col),
             )
@@ -2323,35 +2398,38 @@ class _Parser:
         while not self._at(TokenType.RPAREN):
             key_tok = self._expect(TokenType.IDENTIFIER, "Interlock kwarg name")
             if key_tok.value in seen:
-                raise ParseError(
+                raise SemanticError(
                     f"INTERLOCK_DUPLICATE_KWARG: '{key_tok.value}' set twice",
                     SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
                 )
             seen.add(key_tok.value)
             self._expect(TokenType.EQUALS, f"'=' after '{key_tok.value}'")
             if key_tok.value == "R0":
+                self._refuse_negative("INTERLOCK_INVALID_R0", "R0")
                 num_tok = self._expect(TokenType.NUMBER, "R0 value")
+                self._refuse_time_unit("INTERLOCK_UNEXPECTED_TIME_UNIT", "R0")
                 if "." in num_tok.value:
-                    raise ParseError(
+                    raise SemanticError(
                         f"INTERLOCK_INVALID_R0: R0 must be an integer "
                         f"(got {num_tok.value})",
                         SourceSpan(num_tok.line, num_tok.col, len(num_tok.value)),
                     )
                 r0 = int(float(num_tok.value))
                 if r0 <= 0:
-                    raise ParseError(
+                    raise SemanticError(
                         f"INTERLOCK_NONPOSITIVE_R0: R0 must be positive (got {r0})",
                         SourceSpan(num_tok.line, num_tok.col, len(num_tok.value)),
                     )
             elif key_tok.value == "T":
+                self._refuse_negative("INTERLOCK_NONPOSITIVE_T", "T")
                 val, unit = self._parse_value()
                 if unit is None:
-                    raise ParseError(
+                    raise SemanticError(
                         "INTERLOCK_MISSING_TIME_UNIT: T requires a time unit",
                         SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
                     )
                 if val <= 0:
-                    raise ParseError(
+                    raise SemanticError(
                         f"INTERLOCK_NONPOSITIVE_T: T must be positive (got {val})",
                         SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
                     )
@@ -2365,12 +2443,12 @@ class _Parser:
                 self._advance()
         self._expect(TokenType.RPAREN, "closing ')' on Interlock")
         if r0 is None:
-            raise ParseError(
+            raise SemanticError(
                 "INTERLOCK_MISSING_R0: Interlock(...) requires 'R0='",
                 SourceSpan(1, 1),
             )
         if t_value is None:
-            raise ParseError(
+            raise SemanticError(
                 "INTERLOCK_MISSING_T: Interlock(...) requires 'T='",
                 SourceSpan(1, 1),
             )
@@ -2387,9 +2465,11 @@ class _Parser:
             n_value = int(head_tok.value[3:])
         elif self._at(TokenType.LPAREN):
             self._advance()
+            self._refuse_negative("LAG_INVALID_N_VALUE", "Lag n")
             n_tok = self._expect(TokenType.NUMBER, "Lag n value")
+            self._refuse_time_unit("LAG_UNEXPECTED_TIME_UNIT", "Lag n")
             if "." in n_tok.value:
-                raise ParseError(
+                raise SemanticError(
                     f"LAG_NON_INTEGER_N: Lag n must be an integer (got {n_tok.value})",
                     SourceSpan(n_tok.line, n_tok.col, len(n_tok.value)),
                 )
@@ -2398,16 +2478,17 @@ class _Parser:
                 self._advance()
                 key_tok = self._expect(TokenType.IDENTIFIER, "Lag kwarg name")
                 if key_tok.value in seen:
-                    raise ParseError(
+                    raise SemanticError(
                         f"LAG_DUPLICATE_KWARG: '{key_tok.value}' set twice",
                         SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
                     )
                 seen.add(key_tok.value)
                 self._expect(TokenType.EQUALS, f"'=' after '{key_tok.value}'")
                 if key_tok.value == "length":
+                    self._refuse_negative("LAG_INVALID_LENGTH", "length")
                     len_tok = self._expect(TokenType.NUMBER, "length value")
                     if "." in len_tok.value:
-                        raise ParseError(
+                        raise SemanticError(
                             f"LAG_NON_INTEGER_LENGTH: length must be an integer "
                             f"(got {len_tok.value})",
                             SourceSpan(len_tok.line, len_tok.col, len(len_tok.value)),
@@ -2420,20 +2501,22 @@ class _Parser:
                     )
             self._expect(TokenType.RPAREN, "closing ')' on Lag")
         else:
+            self._refuse_negative("LAG_INVALID_N_VALUE", "Lag n")
             n_tok = self._expect(TokenType.NUMBER, "Lag n value")
+            self._refuse_time_unit("LAG_UNEXPECTED_TIME_UNIT", "Lag n")
             if "." in n_tok.value:
-                raise ParseError(
+                raise SemanticError(
                     f"LAG_NON_INTEGER_N: Lag n must be an integer (got {n_tok.value})",
                     SourceSpan(n_tok.line, n_tok.col, len(n_tok.value)),
                 )
             n_value = int(float(n_tok.value))
         if n_value is None or n_value < 0:
-            raise ParseError(
+            raise SemanticError(
                 f"LAG_NEGATIVE_N: Lag n must be non-negative (got {n_value})",
                 SourceSpan(head_tok.line, head_tok.col, len(head_tok.value)),
             )
         if length < 1:
-            raise ParseError(
+            raise SemanticError(
                 f"LAG_NONPOSITIVE_LENGTH: length must be ≥ 1 (got {length})",
                 SourceSpan(head_tok.line, head_tok.col, len(head_tok.value)),
             )
@@ -2470,7 +2553,7 @@ class _Parser:
                 else key_tok.value
             )
             if canonical in seen:
-                raise ParseError(
+                raise SemanticError(
                     f"TRIAL_BASED_DUPLICATE_KWARG: '{canonical}' set more than once",
                     SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
                 )
@@ -2481,7 +2564,7 @@ class _Parser:
                 sched = self._parse_schedule()
                 if isinstance(sched, Compound) and key in ("consequence", "incorrect"):
                     prefix = "MTS" if trial_type == "MTS" else "GONOGO"
-                    raise ParseError(
+                    raise SemanticError(
                         f"{prefix}_INVALID_CONSEQUENCE: {trial_type} '{key}' "
                         f"must not be a compound schedule "
                         f"(got {sched.combinator.value})",
@@ -2489,42 +2572,50 @@ class _Parser:
                     )
                 if isinstance(sched, TrialBased) and key in ("consequence", "incorrect"):
                     if trial_type == "MTS":
-                        raise ParseError(
+                        raise SemanticError(
                             f"MTS_INVALID_CONSEQUENCE: MTS '{key}' must not "
                             "nest another trial-based schedule",
                             SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
                         )
-                    raise ParseError(
+                    raise SemanticError(
                         f"GONOGO_RECURSIVE_CONSEQUENCE: GoNoGo '{key}' must "
                         "not recursively nest another GoNoGo/MTS",
                         SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
                     )
                 params[key] = sched
             elif key in ("ITI", "responseWindow"):
+                prefix = "MTS" if trial_type == "MTS" else "GONOGO"
+                self._refuse_negative(
+                    f"{prefix}_NONPOSITIVE_ITI" if key == "ITI"
+                    else f"{prefix}_NONPOSITIVE_RESPONSE_WINDOW",
+                    f"'{key}'",
+                )
                 val, unit = self._parse_value()
                 if val <= 0:
-                    raise ParseError(
+                    raise SemanticError(
                         f"TRIAL_BASED_NONPOSITIVE: '{key}' must be positive",
                         SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
                     )
                 if unit is None:
-                    raise ParseError(
+                    raise SemanticError(
                         f"TRIAL_BASED_MISSING_TIME_UNIT: '{key}' requires a time unit",
                         SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
                     )
                 params[key] = val
                 params[f"{key}_unit" if key == "ITI" else f"{key}Unit"] = unit
             elif key in ("comparisons", "samples"):
+                self._refuse_negative("MTS_INVALID_COMPARISONS", key)
                 num = self._expect(TokenType.NUMBER, f"{key} count")
+                self._refuse_time_unit("MTS_COMPARISONS_TIME_UNIT", key)
                 if "." in num.value:
-                    raise ParseError(
+                    raise SemanticError(
                         f"MTS_{key.upper()}_FRACTIONAL: {key} must be integer "
                         f"(got {num.value})",
                         SourceSpan(num.line, num.col, len(num.value)),
                     )
                 n = int(float(num.value))
                 if key == "comparisons" and n < 2:
-                    raise ParseError(
+                    raise SemanticError(
                         f"MTS_COMPARISONS_TOO_FEW: comparisons must be ≥ 2 (got {n})",
                         SourceSpan(num.line, num.col, len(num.value)),
                     )
@@ -2532,15 +2623,16 @@ class _Parser:
             elif key == "LH":
                 # LH=3s keyword inside GoNoGo/MTS: records the limited-hold
                 # on the TrialBased leaf as inline `limitedHold` / `limitedHoldUnit`.
+                self._refuse_negative("TRIAL_BASED_NONPOSITIVE_LH", "LH")
                 val, unit = self._parse_value()
                 if val <= 0:
-                    raise ParseError(
+                    raise SemanticError(
                         f"TRIAL_BASED_NONPOSITIVE_LH: LH must be positive "
                         f"(got {val})",
                         SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
                     )
                 if unit is None:
-                    raise ParseError(
+                    raise SemanticError(
                         "TRIAL_BASED_LH_MISSING_UNIT: LH requires a time unit",
                         SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
                     )
@@ -2549,14 +2641,15 @@ class _Parser:
             elif key == "delay":
                 # Matching-to-sample retention interval: zero-delay MTS is
                 # simultaneous matching; positive delay is delayed matching.
+                self._refuse_negative("MTS_INVALID_DELAY", "'delay'")
                 val, unit = self._parse_value()
                 if val < 0:
-                    raise ParseError(
+                    raise SemanticError(
                         f"TRIAL_BASED_NEGATIVE_DELAY: 'delay' must be >= 0",
                         SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
                     )
                 if unit is None:
-                    raise ParseError(
+                    raise SemanticError(
                         "MTS_DELAY_TIME_UNIT_REQUIRED: delay requires a time unit",
                         SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
                     )
@@ -2565,6 +2658,9 @@ class _Parser:
             elif key == "correction":
                 # Correction-procedure flag: true/false/integer/string alias
                 # (Cumming & Berryman, 1965).
+                self._refuse_negative(
+                    "MTS_CORRECTION_LIMIT_NONPOSITIVE", "the correction limit"
+                )
                 val_tok = self._peek()
                 if val_tok.type == TokenType.IDENTIFIER and val_tok.value in ("true", "false"):
                     self._advance()
@@ -2575,13 +2671,13 @@ class _Parser:
                 elif val_tok.type == TokenType.NUMBER:
                     self._advance()
                     if "." in val_tok.value:
-                        raise ParseError(
+                        raise SemanticError(
                             "MTS_CORRECTION_FRACTIONAL: correction limit must be integer",
                             SourceSpan(val_tok.line, val_tok.col, len(val_tok.value)),
                         )
                     limit = int(float(val_tok.value))
                     if limit <= 0:
-                        raise ParseError(
+                        raise SemanticError(
                             f"MTS_CORRECTION_LIMIT_NONPOSITIVE: correction limit "
                             f"must be positive (got {limit})",
                             SourceSpan(val_tok.line, val_tok.col, len(val_tok.value)),
@@ -2597,12 +2693,15 @@ class _Parser:
                     elif val_tok.value == "disabled":
                         params["correction"] = {"mode": "disabled"}
                     else:
-                        raise ParseError(
+                        raise SemanticError(
                             f"MTS_CORRECTION_UNKNOWN_STRING: '{val_tok.value}'",
                             SourceSpan(val_tok.line, val_tok.col, len(val_tok.value)),
                         )
                 else:
-                    raise ParseError(
+                    error = (
+                        SemanticError if val_tok.type == TokenType.IDENTIFIER else ParseError
+                    )
+                    raise error(
                         "TRIAL_BASED_INVALID_CORRECTION: 'correction' must be "
                         "true/false, integer, or a string alias",
                         SourceSpan(val_tok.line, val_tok.col),
@@ -2610,7 +2709,7 @@ class _Parser:
             elif key in ("mts_type", "type"):
                 id_tok = self._expect(TokenType.IDENTIFIER, "mts_type value")
                 if id_tok.value not in ("arbitrary", "identity"):
-                    raise ParseError(
+                    raise SemanticError(
                         f"MTS_INVALID_TYPE: '{id_tok.value}' (expected "
                         "'arbitrary' or 'identity')",
                         SourceSpan(id_tok.line, id_tok.col, len(id_tok.value)),
@@ -2633,21 +2732,23 @@ class _Parser:
         self._expect(TokenType.LPAREN, "'(' after Pctl")
         target_tok = self._expect(TokenType.IDENTIFIER, "Pctl target dimension")
         if target_tok.value not in _PCTL_KNOWN_TARGETS:
-            raise ParseError(
+            raise SemanticError(
                 f"PCTL_UNKNOWN_TARGET: '{target_tok.value}' (expected one of "
                 f"{sorted(_PCTL_KNOWN_TARGETS)})",
                 SourceSpan(target_tok.line, target_tok.col, len(target_tok.value)),
             )
         self._expect(TokenType.COMMA, "',' after Pctl target")
+        self._refuse_negative("PCTL_INVALID_RANK", "Pctl rank")
         rank_tok = self._expect(TokenType.NUMBER, "Pctl rank")
+        self._refuse_time_unit("PCTL_UNEXPECTED_TIME_UNIT", "Pctl rank")
         if "." in rank_tok.value:
-            raise ParseError(
+            raise SemanticError(
                 f"PCTL_INVALID_RANK: Pctl rank must be an integer (got {rank_tok.value})",
                 SourceSpan(rank_tok.line, rank_tok.col, len(rank_tok.value)),
             )
         rank = int(float(rank_tok.value))
         if not (0 <= rank <= 100):
-            raise ParseError(
+            raise SemanticError(
                 f"PCTL_INVALID_RANK: Pctl rank={rank} must be in [0, 100]",
                 SourceSpan(rank_tok.line, rank_tok.col, len(rank_tok.value)),
             )
@@ -2658,7 +2759,7 @@ class _Parser:
             self._advance()
             key_tok = self._expect(TokenType.IDENTIFIER, "Pctl keyword arg name")
             if key_tok.value in seen:
-                raise ParseError(
+                raise SemanticError(
                     f"PCTL_DUPLICATE_{key_tok.value.upper()}: '{key_tok.value}' "
                     "set more than once",
                     SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
@@ -2666,10 +2767,11 @@ class _Parser:
             seen.add(key_tok.value)
             self._expect(TokenType.EQUALS, f"'=' after '{key_tok.value}'")
             if key_tok.value == "window":
+                self._refuse_negative("PCTL_INVALID_WINDOW", "window")
                 val = self._expect(TokenType.NUMBER, "Pctl window value")
                 w = int(float(val.value))
                 if w <= 0:
-                    raise ParseError(
+                    raise SemanticError(
                         f"PCTL_INVALID_WINDOW: window must be positive (got {w})",
                         SourceSpan(val.line, val.col, len(val.value)),
                     )
@@ -2677,7 +2779,7 @@ class _Parser:
             elif key_tok.value == "dir":
                 val = self._expect(TokenType.IDENTIFIER, "Pctl dir value")
                 if val.value not in ("below", "above"):
-                    raise ParseError(
+                    raise SemanticError(
                         f"Pctl dir must be 'below' or 'above' (got '{val.value}')",
                         SourceSpan(val.line, val.col, len(val.value)),
                     )
@@ -2702,6 +2804,13 @@ class _Parser:
         kind = _AVERSIVE_NAME_ALIASES[name_tok.value]
         open_tok = self._expect(TokenType.LPAREN, "'(' after aversive schedule name")
         params: dict = {}
+        if kind == "DiscrimAv" and self._at(TokenType.RPAREN):
+            # Nothing written at all is a syntax error; a parameter missing
+            # among others is a SemanticError.
+            raise ParseError(
+                "AVERSIVE_MISSING_REQUIRED: DiscrimAv requires 'CSUSInterval'",
+                SourceSpan(open_tok.line, open_tok.col),
+            )
         if not self._at(TokenType.RPAREN):
             self._parse_aversive_param(params, kind=kind)
             while self._at(TokenType.COMMA):
@@ -2719,8 +2828,7 @@ class _Parser:
         Name aliases map via `_AVERSIVE_PARAM_ALIASES`. `mode` takes an
         identifier value (`escape` / `fixed`); every other parameter takes a
         time-valued expression (`5s`, `200ms`, `3min`). Duplicate names —
-        including via aliases — raise ParseError (SemanticError-shaped
-        message so the conformance harness accepts the DslError).
+        including via aliases — raise SemanticError.
         """
         key_tok = self._expect(TokenType.IDENTIFIER, "aversive parameter name")
         if key_tok.value not in _AVERSIVE_PARAM_ALIASES:
@@ -2730,7 +2838,7 @@ class _Parser:
             )
         canonical = _AVERSIVE_PARAM_ALIASES[key_tok.value]
         if canonical in params:
-            raise ParseError(
+            raise SemanticError(
                 f"AVERSIVE_DUPLICATE_PARAM: '{canonical}' appears twice in "
                 f"{kind}(...) (canonical and/or aliases collide)",
                 SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
@@ -2747,7 +2855,7 @@ class _Parser:
                     SourceSpan(mode_tok.line, mode_tok.col),
                 )
             if mode_tok.value not in ("escape", "fixed", "response_terminated"):
-                raise ParseError(
+                raise SemanticError(
                     f"AVERSIVE_INVALID_MODE: mode must be one of "
                     f"'escape'/'fixed'/'response_terminated' "
                     f"(got '{mode_tok.value}')",
@@ -2758,12 +2866,12 @@ class _Parser:
             return
         value, unit = self._parse_value()
         if unit is None:
-            raise ParseError(
+            raise SemanticError(
                 f"AVERSIVE_MISSING_TIME_UNIT: '{canonical}' requires a time unit",
                 SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
             )
         if value <= 0:
-            raise ParseError(
+            raise SemanticError(
                 f"AVERSIVE_NONPOSITIVE_VALUE: '{canonical}' must be positive (got {value})",
                 SourceSpan(key_tok.line, key_tok.col, len(key_tok.value)),
             )
@@ -2794,6 +2902,12 @@ class _Parser:
             # Identifier reference (let-bound Atomic).
             self._advance()
             return IdentifierRef(name=tok.value)
+        if tok.type in (TokenType.COMBINATOR, TokenType.EXT, TokenType.CRF):
+            raise SemanticError(
+                f"INVALID_SECOND_ORDER_UNIT: the unit of a second-order "
+                f"schedule must be a simple schedule (got '{tok.value}')",
+                SourceSpan(tok.line, tok.col, len(tok.value)),
+            )
         return self._parse_parametric_atomic()
 
     def _parse_parametric_atomic(self) -> Atomic:
@@ -2874,13 +2988,13 @@ class _Parser:
                             if existing is None:
                                 params["PUNISH"] = {"changeover": sched_val}
                             elif "directional" in existing:
-                                raise ParseError(
+                                raise SemanticError(
                                     "PUNISH_TARGET_CONFLICT: PUNISH(x->y) "
                                     "and PUNISH(changeover) cannot coexist",
                                     SourceSpan(peek1.line, peek1.col),
                                 )
                             else:
-                                raise ParseError(
+                                raise SemanticError(
                                     "PUNISH_DUPLICATE: PUNISH(changeover) "
                                     "set more than once",
                                     SourceSpan(peek1.line, peek1.col),
@@ -2896,7 +3010,7 @@ class _Parser:
                                 self._expect(TokenType.EQUALS)
                                 sched_val = self._parse_schedule()
                                 if first_ref == to_ref:
-                                    raise ParseError(
+                                    raise SemanticError(
                                         f"PUNISH_SELF_REFERENCE: PUNISH("
                                         f"{first_ref}->{to_ref}) — a component "
                                         "cannot punish its own self-transition",
@@ -2904,7 +3018,7 @@ class _Parser:
                                     )
                                 existing = params.setdefault("PUNISH", {})
                                 if "changeover" in existing:
-                                    raise ParseError(
+                                    raise SemanticError(
                                         "PUNISH_TARGET_CONFLICT: PUNISH(x->y) "
                                         "and PUNISH(changeover) cannot coexist",
                                         SourceSpan(peek1.line, peek1.col),
@@ -2912,7 +3026,7 @@ class _Parser:
                                 dir_list = existing.setdefault("directional", [])
                                 for prior in dir_list:
                                     if (prior["from"], prior["to"]) == (first_ref, to_ref):
-                                        raise ParseError(
+                                        raise SemanticError(
                                             f"PUNISH_DUPLICATE: PUNISH("
                                             f"{first_ref}->{to_ref}) appears twice",
                                             SourceSpan(peek1.line, peek1.col),
@@ -2935,7 +3049,7 @@ class _Parser:
                                 SourceSpan(peek1.line, peek1.col),
                             )
                     else:
-                        raise ParseError(
+                        raise SemanticError(
                             f"INVALID_DIRECTIONAL_KW: directional form "
                             f"is valid for COD/PUNISH only, not {canonical}",
                             SourceSpan(kw_tok.line, kw_tok.col),
@@ -2945,7 +3059,7 @@ class _Parser:
                     self._expect(TokenType.EQUALS)
                     val, unit = self._parse_value()
                     if canonical in params:
-                        raise ParseError(
+                        raise SemanticError(
                             f"duplicate keyword argument '{canonical}'",
                             SourceSpan(kw_tok.line, kw_tok.col),
                         )
@@ -2953,10 +3067,16 @@ class _Parser:
             elif (
                 self._at(TokenType.IDENTIFIER)
                 and self._peek().value == "target"
-                and combinator == Combinator.OVERLAY
                 and self._pos + 1 < len(self._tokens)
                 and self._tokens[self._pos + 1].type == TokenType.EQUALS
             ):
+                if combinator != Combinator.OVERLAY:
+                    target_tok = self._peek()
+                    raise SemanticError(
+                        f"INVALID_OVERLAY_TARGET: 'target' is an argument of "
+                        f"Overlay only, not of {tok.value}",
+                        SourceSpan(target_tok.line, target_tok.col, len(target_tok.value)),
+                    )
                 # Overlay(..., target=changeover|all|component_1|...)
                 has_kw = True
                 self._advance()  # consume "target"
@@ -2970,7 +3090,7 @@ class _Parser:
                         SourceSpan(val_tok.line, val_tok.col, len(val_tok.value)),
                     )
                 if overlay_target_seen:
-                    raise ParseError(
+                    raise SemanticError(
                         "OVERLAY_DUPLICATE_TARGET: target set more than once",
                         SourceSpan(val_tok.line, val_tok.col),
                     )
@@ -2990,9 +3110,13 @@ class _Parser:
                 has_kw = True
                 kw_tok = self._advance()
                 self._expect(TokenType.EQUALS)
+                self._refuse_negative(
+                    f"INTERPOLATE_NONPOSITIVE_{kw_tok.value.upper()}",
+                    f"'{kw_tok.value}'",
+                )
                 val, unit = self._parse_value()
                 if kw_tok.value in params:
-                    raise ParseError(
+                    raise SemanticError(
                         f"duplicate keyword argument '{kw_tok.value}'",
                         SourceSpan(kw_tok.line, kw_tok.col),
                     )
@@ -3012,7 +3136,10 @@ class _Parser:
         # Interpolate / Overlay require exactly 2 positional components; catch
         # at parse time so the error surfaces before analysis.
         if combinator == Combinator.INTERPOLATE and len(components) != 2:
-            raise ParseError(
+            # Fewer than two is the syntax of every compound; more than two is
+            # a rule of Interpolate.
+            error = ParseError if len(components) < 2 else SemanticError
+            raise error(
                 f"INTERPOLATE_REQUIRES_TWO: Interpolate requires exactly 2 "
                 f"components (baseline + insertion), got {len(components)}",
                 SourceSpan(tok.line, tok.col),
@@ -3032,14 +3159,14 @@ class _Parser:
                 to_ref = entry.to_ref
                 if isinstance(from_ref, str):
                     if from_ref not in name_to_idx:
-                        raise ParseError(
+                        raise SemanticError(
                             f"directional ref '{from_ref}' does not match any component",
                             SourceSpan(tok.line, tok.col),
                         )
                     from_ref = name_to_idx[from_ref]
                 if isinstance(to_ref, str):
                     if to_ref not in name_to_idx:
-                        raise ParseError(
+                        raise SemanticError(
                             f"directional ref '{to_ref}' does not match any component",
                             SourceSpan(tok.line, tok.col),
                         )
@@ -3061,7 +3188,7 @@ class _Parser:
                     ref = entry.get(key)
                     if isinstance(ref, str):
                         if ref not in name_to_idx:
-                            raise ParseError(
+                            raise SemanticError(
                                 f"PUNISH directional ref '{ref}' does not match any component",
                                 SourceSpan(tok.line, tok.col),
                             )
@@ -3108,7 +3235,7 @@ class _Parser:
         if self._at(TokenType.NUMBER):
             num_tok = self._advance()
             if "." in num_tok.value:
-                raise ParseError(
+                raise SemanticError(
                     f"PR_NON_INTEGER: PR shorthand 'PR N' requires an integer "
                     f"(got {num_tok.value})",
                     SourceSpan(num_tok.line, num_tok.col, len(num_tok.value)),
@@ -3181,7 +3308,7 @@ class _Parser:
             )
             if param_name == "start":
                 if "." in num_tok.value:
-                    raise ParseError(
+                    raise SemanticError(
                         f"PR_NON_INTEGER_START: PR start must be integer "
                         f"(got {num_tok.value})",
                         SourceSpan(num_tok.line, num_tok.col, len(num_tok.value)),
@@ -3189,7 +3316,7 @@ class _Parser:
                 pr_start = float(num_tok.value)
             elif param_name == "increment":
                 if "." in num_tok.value:
-                    raise ParseError(
+                    raise SemanticError(
                         f"PR_NON_INTEGER_INCREMENT: PR increment must be integer "
                         f"(got {num_tok.value})",
                         SourceSpan(num_tok.line, num_tok.col, len(num_tok.value)),
@@ -3198,7 +3325,7 @@ class _Parser:
             elif param_name == "ratio":
                 pr_ratio = float(num_tok.value)
                 if pr_step == "geometric" and pr_ratio <= 1:
-                    raise ParseError(
+                    raise SemanticError(
                         f"PR_GEOMETRIC_RATIO_NOT_PROGRESSIVE: geometric ratio "
                         f"must be > 1 to produce a progressive schedule "
                         f"(got {pr_ratio})",
@@ -3225,7 +3352,7 @@ class _Parser:
         self._expect(TokenType.LPAREN, "Repeat opening paren")
         count_tok = self._expect(TokenType.NUMBER, "repeat count")
         if "." in count_tok.value:
-            raise ParseError(
+            raise SemanticError(
                 f"REPEAT_NON_INTEGER_COUNT: Repeat count must be integer "
                 f"(got {count_tok.value})",
                 SourceSpan(count_tok.line, count_tok.col, len(count_tok.value)),

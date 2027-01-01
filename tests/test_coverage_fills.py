@@ -28,7 +28,7 @@ from contingency_dsl import (
     parse,
     to_dict,
 )
-from contingency_dsl.errors import ParseError
+from contingency_dsl.errors import DslError, ParseError, SemanticError
 
 
 def _atomic(text: str) -> Atomic:
@@ -105,17 +105,17 @@ def test_roundtrip_modifier_nested_inner() -> None:
 
 
 @pytest.mark.parametrize(
-    ("text", "code"),
+    ("text", "error", "code"),
     [
-        ("PR", "PR_BARE|PR"),
-        ("PR(linear, start=1.5, increment=2)", "PR_NON_INTEGER_START"),
-        ("PR(linear, start=1, increment=2.5)", "PR_NON_INTEGER_INCREMENT"),
-        ("PR(geometric, ratio=0.5)", "PR_GEOMETRIC_RATIO_NOT_PROGRESSIVE"),
-        ("PR(linear, whatever=5)", "unknown PR kwarg"),
+        ("PR", ParseError, "PR_BARE|PR"),
+        ("PR(linear, start=1.5, increment=2)", SemanticError, "PR_NON_INTEGER_START"),
+        ("PR(linear, start=1, increment=2.5)", SemanticError, "PR_NON_INTEGER_INCREMENT"),
+        ("PR(geometric, ratio=0.5)", SemanticError, "PR_GEOMETRIC_RATIO_NOT_PROGRESSIVE"),
+        ("PR(linear, whatever=5)", ParseError, "unknown PR kwarg"),
     ],
 )
-def test_pr_parse_errors(text: str, code: str) -> None:
-    with pytest.raises(ParseError, match=code):
+def test_pr_errors(text: str, error: type[DslError], code: str) -> None:
+    with pytest.raises(error, match=code):
         parse(text)
 
 

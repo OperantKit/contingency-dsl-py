@@ -47,7 +47,7 @@ print(to_dict(parse(text)) == d)  # True
 
 ## 値と名前の検査
 
-`parse` が検査するのは構文だけです。`FR 0`・`VI 0-s`・どこにも定義されていない名前は `parse` を通ります。`analyze` は値と名前を検査し、`SemanticError` を出します。
+`parse` が検査するのは、構文と、読みながら分かる引数の誤りです。`Lag -1` や、1 つの `Conc` に 2 回書いた `COD` は `SemanticError` になります。`FR 0`・`VI 0-s`・どこにも定義されていない名前は `parse` を通ります。`analyze` は値と名前を検査し、`SemanticError` を出します。
 
 ```python
 from contingency_dsl import SemanticError, analyze, parse

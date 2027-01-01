@@ -244,14 +244,10 @@ def test_conformance(filename: str, case: dict) -> None:
         pytest.xfail(f"[{test_id}] deferred coverage")
 
     if "error" in case:
-        # Error case. The `error` field is either a dict
-        # ({"type": "ParseError", "code": "..."}) or a bare string shorthand
-        # ("ParseError" / "SemanticError" / "LexError") used by some older
-        # fixture files (operant/trial-based/errors.json,
-        # operant/stateful/errors.json).
+        # {"type": "ParseError" | "LexError" | "SemanticError", "code": "..."}.
+        # The type is compared; the code is compared only for the
+        # measurement annotations below.
         error_info = case["error"]
-        if isinstance(error_info, str):
-            error_info = {"type": error_info}
         expected_code = error_info.get("code")
 
         # Annotation semantic errors: try measurement validator first
@@ -328,7 +324,7 @@ def test_conformance(filename: str, case: dict) -> None:
                 )
             return
 
-        with pytest.raises(DslError):
+        with pytest.raises(ERROR_TYPE_MAP[error_info["type"]]):
             program = parse(input_text, extensions=extensions)
             # Some errors only surface during analysis
             if error_info["type"] == "SemanticError":
@@ -336,11 +332,11 @@ def test_conformance(filename: str, case: dict) -> None:
         return
 
     if "errors" in case or "expected_error" in case:
-        # Multi-error (`experiment/errors.json`) or single-code
-        # (`experiment/shaping.json`) fixture form. We only verify that *some*
-        # DslError is raised; matching specific error codes is deferred until
-        # the analyzer grows code-tagged diagnostics.
-        with pytest.raises(DslError):
+        # A list of errors, or one error under `expected_error`. The parser
+        # stops at the first error, so one of the listed types has to match;
+        # the codes are not compared.
+        wanted = case["errors"] if "errors" in case else [case["expected_error"]]
+        with pytest.raises(tuple(ERROR_TYPE_MAP[e["type"]] for e in wanted)):
             program = parse(input_text, extensions=extensions)
             if hasattr(program, "bindings"):
                 analyze(program)
