@@ -51,6 +51,7 @@ from .experiment import (
     Stability,
 )
 from .respondent import (
+    CSExpr,
     CSOnly,
     Compound as RespondentCompound,
     Contingency,
@@ -419,7 +420,7 @@ def _expr_to_dict(expr: ScheduleExpr) -> dict:
         case PairForwardDelay(cs=cs, us=us, isi=isi, cs_duration=csd):
             return {
                 "type": "PairForwardDelay",
-                "cs": cs,
+                "cs": _cs_to_dict(cs),
                 "us": us,
                 "isi": _duration_to_dict(isi),
                 "cs_duration": _duration_to_dict(csd),
@@ -428,7 +429,7 @@ def _expr_to_dict(expr: ScheduleExpr) -> dict:
         case PairForwardTrace(cs=cs, us=us, trace_interval=ti, cs_duration=csd):
             d = {
                 "type": "PairForwardTrace",
-                "cs": cs,
+                "cs": _cs_to_dict(cs),
                 "us": us,
                 "trace_interval": _duration_to_dict(ti),
             }
@@ -437,21 +438,21 @@ def _expr_to_dict(expr: ScheduleExpr) -> dict:
             return d
 
         case PairSimultaneous(cs=cs, us=us):
-            return {"type": "PairSimultaneous", "cs": cs, "us": us}
+            return {"type": "PairSimultaneous", "cs": _cs_to_dict(cs), "us": us}
 
         case PairBackward(us=us, cs=cs, isi=isi):
             return {
                 "type": "PairBackward",
                 "us": us,
-                "cs": cs,
+                "cs": _cs_to_dict(cs),
                 "isi": _duration_to_dict(isi),
             }
 
         case Extinction(cs=cs):
-            return {"type": "Extinction", "cs": cs}
+            return {"type": "Extinction", "cs": _cs_to_dict(cs)}
 
         case CSOnly(cs=cs, trials=trials):
-            return {"type": "CSOnly", "cs": cs, "trials": trials}
+            return {"type": "CSOnly", "cs": _cs_to_dict(cs), "trials": trials}
 
         case USOnly(us=us, trials=trials):
             return {"type": "USOnly", "us": us, "trials": trials}
@@ -508,6 +509,11 @@ def _expr_to_dict(expr: ScheduleExpr) -> dict:
 
         case _:
             raise ValueError(f"unknown AST node: {expr!r}")
+
+
+def _cs_to_dict(cs: CSExpr) -> str | dict:
+    """The CS of Pair.*, Extinction or CSOnly: a label or a Compound."""
+    return cs if isinstance(cs, str) else _expr_to_dict(cs)
 
 
 def _duration_to_dict(dur: Duration) -> dict:
@@ -845,7 +851,7 @@ def _expr_from_dict_inner(d: dict) -> ScheduleExpr:
 
     if t == "PairForwardDelay":
         return PairForwardDelay(
-            cs=d["cs"],
+            cs=_cs_from_dict(d["cs"]),
             us=d["us"],
             isi=_duration_from_dict(d["isi"]),
             cs_duration=_duration_from_dict(d["cs_duration"]),
@@ -853,23 +859,23 @@ def _expr_from_dict_inner(d: dict) -> ScheduleExpr:
 
     if t == "PairForwardTrace":
         return PairForwardTrace(
-            cs=d["cs"],
+            cs=_cs_from_dict(d["cs"]),
             us=d["us"],
             trace_interval=_duration_from_dict(d["trace_interval"]),
             cs_duration=_duration_from_dict(d["cs_duration"]) if "cs_duration" in d else None,
         )
 
     if t == "PairSimultaneous":
-        return PairSimultaneous(cs=d["cs"], us=d["us"])
+        return PairSimultaneous(cs=_cs_from_dict(d["cs"]), us=d["us"])
 
     if t == "PairBackward":
-        return PairBackward(us=d["us"], cs=d["cs"], isi=_duration_from_dict(d["isi"]))
+        return PairBackward(us=d["us"], cs=_cs_from_dict(d["cs"]), isi=_duration_from_dict(d["isi"]))
 
     if t == "Extinction":
-        return Extinction(cs=d["cs"])
+        return Extinction(cs=_cs_from_dict(d["cs"]))
 
     if t == "CSOnly":
-        return CSOnly(cs=d["cs"], trials=int(d["trials"]))
+        return CSOnly(cs=_cs_from_dict(d["cs"]), trials=int(d["trials"]))
 
     if t == "USOnly":
         return USOnly(us=d["us"], trials=int(d["trials"]))
@@ -927,6 +933,10 @@ def _expr_from_dict_inner(d: dict) -> ScheduleExpr:
 
 def _param_decl_from_dict(d: dict) -> ParamDecl:
     return ParamDecl(name=d["name"], value=d["value"], time_unit=d.get("time_unit"))
+
+
+def _cs_from_dict(d: str | dict) -> CSExpr:
+    return d if isinstance(d, str) else _expr_from_dict(d)
 
 
 def _duration_from_dict(d: dict) -> Duration:

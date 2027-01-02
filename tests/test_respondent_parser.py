@@ -268,3 +268,61 @@ def test_pair_backward():
         cs="tone",
         isi=Duration(value=2.0, unit="s"),
     )
+
+
+# --- Compound as the CS of R1-R6 --------------------------------------------
+
+TONE_LIGHT = Compound(cs_list=("tone", "light"))
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "Pair.ForwardDelay({cs}, shock, isi=10s, cs_duration=15s)",
+            PairForwardDelay(TONE_LIGHT, "shock", Duration(10.0, "s"), Duration(15.0, "s")),
+        ),
+        (
+            "Pair.ForwardTrace({cs}, food, trace_interval=5s)",
+            PairForwardTrace(TONE_LIGHT, "food", Duration(5.0, "s")),
+        ),
+        ("Pair.Simultaneous({cs}, airpuff)", PairSimultaneous(TONE_LIGHT, "airpuff")),
+        ("Pair.Simultaneous(cs={cs}, us=airpuff)", PairSimultaneous(TONE_LIGHT, "airpuff")),
+        ("Pair.Backward(shock, {cs}, isi=2s)", PairBackward("shock", TONE_LIGHT, Duration(2.0, "s"))),
+        ("Extinction({cs})", Extinction(TONE_LIGHT)),
+        ("Extinction(cs={cs})", Extinction(TONE_LIGHT)),
+        ("CSOnly({cs}, trials=8)", CSOnly(TONE_LIGHT, 8)),
+    ],
+)
+@pytest.mark.parametrize(
+    "cs",
+    [
+        "Compound([tone, light])",
+        "Compound(cs_list=[tone, light])",
+        "Compound([tone, light], mode=Simultaneous)",
+    ],
+)
+def test_compound_cs(text, expected, cs):
+    assert parse(text.format(cs=cs)).schedule == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # The elements of a Compound are labels, so a Compound does not nest.
+        "Extinction(Compound([Compound([tone, light]), clicker]))",
+        # The US, and the CS of R9, R10 and R14, are labels.
+        "Pair.Simultaneous(tone, Compound([shock, airpuff]))",
+        "Pair.Backward(Compound([shock, airpuff]), tone, isi=2s)",
+        "USOnly(Compound([shock, airpuff]), trials=8)",
+        "TrulyRandom(Compound([tone, light]), shock)",
+        "ExplicitlyUnpaired(Compound([tone, light]), shock)",
+        "Differential(tone, Compound([tone, light]), shock)",
+        # Serial is not a CS of these primitives.
+        "Extinction(Serial([tone, light], isi=2s))",
+        "Extinction(Compound([tone]))",
+    ],
+)
+def test_compound_where_a_label_is_required_is_refused(text):
+    with pytest.raises(ParseError):
+        parse(text)

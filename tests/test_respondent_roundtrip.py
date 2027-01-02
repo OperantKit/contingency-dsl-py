@@ -35,6 +35,17 @@ RESPONDENT_EXAMPLES = [
     "Pair.ForwardTrace(tone, food, trace_interval=5s)",
     "Pair.Simultaneous(light, airpuff)",
     "Pair.Backward(shock, tone, isi=2s)",
+    "Pair.ForwardDelay(Compound([tone, light]), shock, isi=10s, cs_duration=15s)",
+    "Pair.ForwardTrace(Compound([tone, light, clicker]), food, trace_interval=5s)",
+    "Pair.Simultaneous(Compound([tone, light]), airpuff)",
+    "Pair.Backward(shock, Compound([tone, light]), isi=2s)",
+    "Extinction(Compound([tone, light]))",
+    "CSOnly(Compound([tone, light]), trials=8)",
+    # Labels that are not identifiers keep their quotation marks.
+    'Pair.Simultaneous(Compound(["1-kHz tone", "red light"]), "air puff")',
+    'Serial(["1-kHz tone", "red light"], isi=3s)',
+    'Differential("red light", "green light", "food pellet")',
+    'TrulyRandom("red light", "s")',
 ]
 
 

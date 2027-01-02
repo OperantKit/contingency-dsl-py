@@ -35,6 +35,10 @@ Probability = float
 # StimulusRef is a string identifier or literal label.
 StimulusRef = str
 
+# The CS of a primitive that presents one CS per trial (Pair.*, Extinction,
+# CSOnly): a label, or a Compound whose elements together are that CS.
+CSExpr = Union[StimulusRef, "Compound"]
+
 
 # --- Tier A primitive nodes (R1-R14) ---
 
@@ -46,7 +50,7 @@ class PairForwardDelay:
     Pavlov (1927). `Pair.ForwardDelay(cs, us, isi, cs_duration)`.
     """
 
-    cs: StimulusRef
+    cs: CSExpr
     us: StimulusRef
     isi: Duration
     cs_duration: Duration
@@ -59,7 +63,7 @@ class PairForwardTrace:
     Ellison (1964). `Pair.ForwardTrace(cs, us, trace_interval)`.
     """
 
-    cs: StimulusRef
+    cs: CSExpr
     us: StimulusRef
     trace_interval: Duration
     cs_duration: Duration | None = None
@@ -72,7 +76,7 @@ class PairSimultaneous:
     Rescorla (1980). `Pair.Simultaneous(cs, us)`.
     """
 
-    cs: StimulusRef
+    cs: CSExpr
     us: StimulusRef
 
 
@@ -85,7 +89,7 @@ class PairBackward:
     """
 
     us: StimulusRef
-    cs: StimulusRef
+    cs: CSExpr
     isi: Duration
 
 
@@ -96,7 +100,7 @@ class Extinction:
     Pavlov (1927); Bouton (2004). `Extinction(cs)`.
     """
 
-    cs: StimulusRef
+    cs: CSExpr
 
 
 @dataclass(frozen=True)
@@ -106,7 +110,7 @@ class CSOnly:
     Lubow & Moore (1959). `CSOnly(cs, trials)`.
     """
 
-    cs: StimulusRef
+    cs: CSExpr
     trials: int
 
 

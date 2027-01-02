@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 
 from .errors import ParseError, SourceSpan
 from .respondent import (
+    CSExpr,
     CSOnly,
     Compound,
     Contingency,
@@ -232,17 +233,7 @@ def _parse_cs_list(parser: _Parser, context: str) -> tuple[str, ...]:
 def _parse_extinction(parser: _Parser) -> Extinction:
     _consume_name(parser, "Extinction")
     parser._expect(TokenType.LPAREN, "Extinction opening paren")
-    # cs_ref or cs=<stim_ref>
-    tok = parser._peek()
-    if (
-        tok.type == TokenType.IDENTIFIER
-        and tok.value == "cs"
-        and parser._pos + 1 < len(parser._tokens)
-        and parser._tokens[parser._pos + 1].type == TokenType.EQUALS
-    ):
-        parser._advance()
-        parser._advance()
-    cs = _stim_ref(parser, "Extinction cs")
+    cs = _parse_cs_expr(parser, "Extinction")
     parser._expect(TokenType.RPAREN, "Extinction closing paren")
     return Extinction(cs=cs)
 
@@ -250,7 +241,7 @@ def _parse_extinction(parser: _Parser) -> Extinction:
 def _parse_cs_only(parser: _Parser) -> CSOnly:
     _consume_name(parser, "CSOnly")
     parser._expect(TokenType.LPAREN, "CSOnly opening paren")
-    cs = _parse_optional_kw_stim(parser, "cs", "CSOnly")
+    cs = _parse_cs_expr(parser, "CSOnly")
     parser._expect(TokenType.COMMA, "CSOnly comma")
     # trials: positional number or trials=number
     tok = parser._peek()
@@ -286,8 +277,8 @@ def _parse_us_only(parser: _Parser) -> USOnly:
     return USOnly(us=us, trials=trials)
 
 
-def _parse_optional_kw_stim(parser: _Parser, kw: str, context: str) -> str:
-    """Accept either `<kw>=<stim>` or a bare `<stim>` for the first argument."""
+def _skip_optional_kw(parser: _Parser, kw: str) -> None:
+    """Consume `<kw>=` when the next argument is written with its name."""
     tok = parser._peek()
     if (
         tok.type == TokenType.IDENTIFIER
@@ -297,7 +288,30 @@ def _parse_optional_kw_stim(parser: _Parser, kw: str, context: str) -> str:
     ):
         parser._advance()
         parser._advance()
+
+
+def _parse_optional_kw_stim(parser: _Parser, kw: str, context: str) -> str:
+    """Accept either `<kw>=<stim>` or a bare `<stim>` for the first argument."""
+    _skip_optional_kw(parser, kw)
     return _stim_ref(parser, f"{context} {kw}")
+
+
+def _parse_cs_expr(parser: _Parser, context: str) -> CSExpr:
+    """Parse the CS of Pair.*, Extinction or CSOnly, optionally named `cs=`.
+
+    It is a stimulus reference or a Compound. The elements of a Compound are
+    stimulus references, so a Compound does not nest.
+    """
+    _skip_optional_kw(parser, "cs")
+    tok = parser._peek()
+    if (
+        tok.type == TokenType.IDENTIFIER
+        and tok.value == "Compound"
+        and parser._pos + 1 < len(parser._tokens)
+        and parser._tokens[parser._pos + 1].type == TokenType.LPAREN
+    ):
+        return _parse_compound(parser)
+    return _stim_ref(parser, f"{context} cs")
 
 
 def _parse_contingency(parser: _Parser) -> Contingency:
@@ -477,7 +491,7 @@ def _parse_pair(parser: _Parser) -> RespondentExpr:
 
 def _parse_pair_forward_delay(parser: _Parser) -> PairForwardDelay:
     parser._expect(TokenType.LPAREN, "Pair.ForwardDelay opening paren")
-    cs = _parse_optional_kw_stim(parser, "cs", "Pair.ForwardDelay")
+    cs = _parse_cs_expr(parser, "Pair.ForwardDelay")
     parser._expect(TokenType.COMMA, "Pair.ForwardDelay comma after cs")
     us = _parse_optional_kw_stim(parser, "us", "Pair.ForwardDelay")
     parser._expect(TokenType.COMMA, "Pair.ForwardDelay comma after us")
@@ -500,7 +514,7 @@ def _parse_pair_forward_delay(parser: _Parser) -> PairForwardDelay:
 
 def _parse_pair_forward_trace(parser: _Parser) -> PairForwardTrace:
     parser._expect(TokenType.LPAREN, "Pair.ForwardTrace opening paren")
-    cs = _parse_optional_kw_stim(parser, "cs", "Pair.ForwardTrace")
+    cs = _parse_cs_expr(parser, "Pair.ForwardTrace")
     parser._expect(TokenType.COMMA, "Pair.ForwardTrace comma after cs")
     us = _parse_optional_kw_stim(parser, "us", "Pair.ForwardTrace")
     parser._expect(TokenType.COMMA, "Pair.ForwardTrace comma after us")
@@ -526,7 +540,7 @@ def _parse_pair_forward_trace(parser: _Parser) -> PairForwardTrace:
 
 def _parse_pair_simultaneous(parser: _Parser) -> PairSimultaneous:
     parser._expect(TokenType.LPAREN, "Pair.Simultaneous opening paren")
-    cs = _parse_optional_kw_stim(parser, "cs", "Pair.Simultaneous")
+    cs = _parse_cs_expr(parser, "Pair.Simultaneous")
     parser._expect(TokenType.COMMA, "Pair.Simultaneous comma")
     us = _parse_optional_kw_stim(parser, "us", "Pair.Simultaneous")
     parser._expect(TokenType.RPAREN, "Pair.Simultaneous closing paren")
@@ -538,7 +552,7 @@ def _parse_pair_backward(parser: _Parser) -> PairBackward:
     # Positional order is (us, cs, isi) to match temporal order.
     us = _parse_optional_kw_stim(parser, "us", "Pair.Backward")
     parser._expect(TokenType.COMMA, "Pair.Backward comma after us")
-    cs = _parse_optional_kw_stim(parser, "cs", "Pair.Backward")
+    cs = _parse_cs_expr(parser, "Pair.Backward")
     parser._expect(TokenType.COMMA, "Pair.Backward comma after cs")
     kwargs = _parse_pair_kwargs(
         parser, allowed=frozenset({"isi"}), context="Pair.Backward"

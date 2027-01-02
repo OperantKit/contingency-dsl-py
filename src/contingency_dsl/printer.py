@@ -24,6 +24,7 @@ from .ast import (
     SecondOrder,
     Special,
 )
+from .errors import ParseError
 from .experiment import (
     Criterion,
     ExperimenterJudgment,
@@ -34,7 +35,9 @@ from .experiment import (
     PhaseSequence,
     Stability,
 )
+from .lexer import tokenize
 from .respondent import (
+    CSExpr,
     CSOnly,
     Compound as RespondentCompound,
     Contingency,
@@ -51,6 +54,7 @@ from .respondent import (
     TrulyRandom,
     USOnly,
 )
+from .tokens import TokenType
 
 
 def format_program(program: Program | PhaseSequence | Paper) -> str:
@@ -336,52 +340,52 @@ def format_expr(expr: ScheduleExpr) -> str:
 
         case PairForwardDelay(cs=cs, us=us, isi=isi, cs_duration=csd):
             return (
-                f"Pair.ForwardDelay({cs}, {us}, "
+                f"Pair.ForwardDelay({_fmt_stim(cs)}, {_fmt_stim(us)}, "
                 f"isi={_fmt_duration(isi)}, cs_duration={_fmt_duration(csd)})"
             )
 
         case PairForwardTrace(cs=cs, us=us, trace_interval=ti, cs_duration=csd):
-            inner = f"Pair.ForwardTrace({cs}, {us}, trace_interval={_fmt_duration(ti)}"
+            inner = f"Pair.ForwardTrace({_fmt_stim(cs)}, {_fmt_stim(us)}, trace_interval={_fmt_duration(ti)}"
             if csd is not None:
                 inner += f", cs_duration={_fmt_duration(csd)}"
             return inner + ")"
 
         case PairSimultaneous(cs=cs, us=us):
-            return f"Pair.Simultaneous({cs}, {us})"
+            return f"Pair.Simultaneous({_fmt_stim(cs)}, {_fmt_stim(us)})"
 
         case PairBackward(us=us, cs=cs, isi=isi):
-            return f"Pair.Backward({us}, {cs}, isi={_fmt_duration(isi)})"
+            return f"Pair.Backward({_fmt_stim(us)}, {_fmt_stim(cs)}, isi={_fmt_duration(isi)})"
 
         case Extinction(cs=cs):
-            return f"Extinction({cs})"
+            return f"Extinction({_fmt_stim(cs)})"
 
         case CSOnly(cs=cs, trials=trials):
-            return f"CSOnly({cs}, trials={trials})"
+            return f"CSOnly({_fmt_stim(cs)}, trials={trials})"
 
         case USOnly(us=us, trials=trials):
-            return f"USOnly({us}, trials={trials})"
+            return f"USOnly({_fmt_stim(us)}, trials={trials})"
 
         case Contingency(p_us_given_cs=p1, p_us_given_no_cs=p2):
             return f"Contingency({_fmt_num(p1)}, {_fmt_num(p2)})"
 
         case TrulyRandom(cs=cs, us=us, p=p):
             if p is None:
-                return f"TrulyRandom({cs}, {us})"
-            return f"TrulyRandom({cs}, {us}, p={_fmt_num(p)})"
+                return f"TrulyRandom({_fmt_stim(cs)}, {_fmt_stim(us)})"
+            return f"TrulyRandom({_fmt_stim(cs)}, {_fmt_stim(us)}, p={_fmt_num(p)})"
 
         case ExplicitlyUnpaired(cs=cs, us=us, min_separation=ms):
             if ms is None:
-                return f"ExplicitlyUnpaired({cs}, {us})"
-            return f"ExplicitlyUnpaired({cs}, {us}, min_separation={_fmt_duration(ms)})"
+                return f"ExplicitlyUnpaired({_fmt_stim(cs)}, {_fmt_stim(us)})"
+            return f"ExplicitlyUnpaired({_fmt_stim(cs)}, {_fmt_stim(us)}, min_separation={_fmt_duration(ms)})"
 
         case RespondentCompound(cs_list=cs_list, mode=mode):
-            items = ", ".join(cs_list)
+            items = ", ".join(_fmt_stim(cs) for cs in cs_list)
             if mode == "Simultaneous":
                 return f"Compound(cs_list=[{items}])"
             return f"Compound(cs_list=[{items}], mode={mode})"
 
         case Serial(cs_list=cs_list, isi=isi):
-            items = ", ".join(cs_list)
+            items = ", ".join(_fmt_stim(cs) for cs in cs_list)
             return f"Serial(cs_list=[{items}], isi={_fmt_duration(isi)})"
 
         case ITI(distribution=dist, mean=mean):
@@ -389,11 +393,27 @@ def format_expr(expr: ScheduleExpr) -> str:
 
         case Differential(cs_positive=pos, cs_negative=neg, us=us):
             if us is None:
-                return f"Differential(cs_positive={pos}, cs_negative={neg})"
-            return f"Differential(cs_positive={pos}, cs_negative={neg}, us={us})"
+                return f"Differential(cs_positive={_fmt_stim(pos)}, cs_negative={_fmt_stim(neg)})"
+            return (
+                f"Differential(cs_positive={_fmt_stim(pos)}, "
+                f"cs_negative={_fmt_stim(neg)}, us={_fmt_stim(us)})"
+            )
 
         case _:
             return repr(expr)
+
+
+def _fmt_stim(stim: CSExpr) -> str:
+    """Format a stimulus: a Compound, or a label, quoted unless it is an identifier."""
+    if not isinstance(stim, str):
+        return format_expr(stim)
+    try:
+        tokens = [tok for tok in tokenize(stim) if tok.type != TokenType.EOF]
+    except ParseError:
+        tokens = []
+    if len(tokens) == 1 and tokens[0].type == TokenType.IDENTIFIER and tokens[0].value == stim:
+        return stim
+    return f'"{stim}"'
 
 
 def _fmt_duration(dur: Duration) -> str:
